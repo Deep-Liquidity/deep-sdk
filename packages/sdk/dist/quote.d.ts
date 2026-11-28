@@ -32,8 +32,14 @@ export declare const QUOTE_GRADUATION_ERRORS: {
      * least 900 s apart within the last hour (or a SOL top-up of grad_rent).
      */
     readonly NoTwap: 6049;
-    /** The migration fee does not cover the rent swap; send SOL to grad_rent. */
+    /**
+     * `fund_graduation`: the migration fee left for the rent swap is 0, or the swap left grad_rent
+     * short; send SOL to grad_rent. A migration fee that is merely too small for the swap fails
+     * inside the swap instead, with deep-amm's `ExceededSlippage` (6005, the same number as
+     * deep-curve's `AlreadyGraduated`), like a route pool too shallow for the TWAP bound.
+     */
     readonly MigrationFeeBelowRent: 6050;
+    /** QuoteConfig create/queue: `max_rent_slippage_bps` above 1000. Not raised by `fund_graduation`. */
     readonly RentSlippageAboveCap: 6051;
     readonly DistributorMissing: 6052;
     /** sweep_grad_rent between completion and graduation of a token curve. */
