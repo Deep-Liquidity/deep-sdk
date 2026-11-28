@@ -1,5 +1,5 @@
 /**
- * Quote a curve sell, build it and SIMULATE it on devnet. Nothing is signed or sent.
+ * Quote a curve sell, build it and SIMULATE it on mainnet. Nothing is signed or sent.
  *
  *   pnpm --filter @deep/sdk exec tsx examples/sell.ts --mint <mint> \
  *     [--tokens <base units>] [--slippage-bps 100] [--payer <holder public key>] [--rpc <url>]
@@ -15,10 +15,17 @@ import {
   curvePda,
   decodeBondingCurve,
   decodeTokenAccountAmount,
-  parseEventsFromLogs,
   sellIx,
 } from "@deepliquidity/sdk";
-import { args, devnet, nowSec, simulate, sol } from "./_shared.js";
+import {
+  args,
+  chainReader,
+  connect,
+  nowSec,
+  readDeepTransaction,
+  simulate,
+  sol,
+} from "./_shared.js";
 
 const a = args({
   mint: { type: "string" },
@@ -26,7 +33,7 @@ const a = args({
   "slippage-bps": { type: "string", default: "100" },
 });
 if (!a.mint) throw new Error("--mint <mint> is required");
-const conn = await devnet(a.rpc);
+const conn = await connect(a.rpc);
 const mint = new PublicKey(a.mint);
 
 const curve = decodeBondingCurve((await conn.getAccountInfo(curvePda(mint)))!.data);
@@ -36,10 +43,21 @@ let payer: PublicKey;
 if (a.payer) payer = new PublicKey(a.payer);
 else {
   let found: PublicKey | null = null;
+  const reader = chainReader(conn);
   for (const s of await conn.getSignaturesForAddress(curvePda(mint), { limit: 20 })) {
     if (s.err) continue;
-    const tx = await conn.getTransaction(s.signature, { maxSupportedTransactionVersion: 0 });
-    for (const { event: e } of parseEventsFromLogs(tx?.meta?.logMessages ?? [])) {
+    // truncation-safe: a bundled launch (create + several buys) can lose its last buys' events
+    // from the log; the SDK rebuilds them from the transaction and proves them against the chain
+    const read = await readDeepTransaction(conn, s.signature, reader);
+    if (!read) continue;
+    if (read.curve.status === "unreadable") {
+      console.log(
+        `  ${s.signature.slice(0, 10)}…: log truncated and its events could not be rebuilt ` +
+          `(${read.curve.reason}); its buyers are not considered`,
+      );
+      continue;
+    }
+    for (const { event: e } of read.curve.events) {
       if (e.name !== "TradeEvent" || !e.isBuy) continue;
       const k = new PublicKey(e.trader);
       const acc = await conn.getAccountInfo(getAssociatedTokenAddressSync(mint, k));

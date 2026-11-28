@@ -8,6 +8,7 @@ import { Buffer } from "buffer";
 import { getAssociatedTokenAddressSync, TOKEN_2022_PROGRAM_ID } from "@solana/spl-token";
 import { PublicKey, TransactionInstruction } from "@solana/web3.js";
 import { discriminator } from "./constants.js";
+import { eventCpiMetas } from "./event-cpi-accounts.js";
 import { cpmmAuthority } from "./raydium-cpmm.js";
 export const MEMO_PROGRAM_ID = new PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
 /**
@@ -93,6 +94,8 @@ function liquidityIx(name, a) {
     ];
     if (name === "withdraw")
         keys.push({ pubkey: MEMO_PROGRAM_ID, isSigner: false, isWritable: false });
+    // the event-CPI accounts come before the remaining accounts (transfer-hook accounts)
+    keys.push(...eventCpiMetas(a.programId));
     keys.push(...(a.hookAccounts ?? []));
     return new TransactionInstruction({ programId: a.programId, keys, data });
 }

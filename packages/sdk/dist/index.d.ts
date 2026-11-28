@@ -1,5 +1,6 @@
 import { PublicKey, TransactionInstruction } from "@solana/web3.js";
 import { type CurveState, type FeeConfigV1, type FeeSchedule, type RewardModel } from "@deepliquidity/curve-math";
+import { type CpiEventsOption } from "./event-cpi-accounts.js";
 export * from "./constants.js";
 export * from "./events.js";
 export * from "./raydium-cpmm.js";
@@ -8,6 +9,7 @@ export * from "./cpmm-liquidity.js";
 export * from "./amm-events.js";
 export * from "./lifecycle.js";
 export * from "./pyth.js";
+export * from "./quotes.js";
 export * from "./config.js";
 export * from "./program-data.js";
 export * from "./pairs.js";
@@ -15,6 +17,7 @@ export * from "./cpmm-initialize.js";
 export * from "./creator-links.js";
 export * from "./squads.js";
 export * from "./genesis.js";
+export * from "./confirm.js";
 export * from "./builder.js";
 export * from "./splitter.js";
 export * from "./merkle.js";
@@ -24,7 +27,11 @@ export * from "./log-truncation.js";
 export * from "./tx-frames.js";
 export * from "./tx-reconstruct.js";
 export * from "./transfer-hook.js";
+export * from "./referral.js";
 export * from "./integrator-fee.js";
+export * from "./event-cpi-accounts.js";
+export * from "./cpi-events.js";
+export * from "./quote.js";
 export declare function configPda(programId?: PublicKey): PublicKey;
 /** Program-owned PDA that accrues protocol trade fees and migration fees. */
 export declare function treasuryPda(programId?: PublicKey): PublicKey;
@@ -36,7 +43,7 @@ export declare const METADATA_LIMITS: {
     readonly symbol: 10;
     readonly uri: 200;
 };
-export interface CreateTokenArgs {
+export interface CreateTokenArgs extends CpiEventsOption {
     creator: PublicKey;
     mint: PublicKey;
     name: string;
@@ -87,7 +94,7 @@ export declare function launchFeeLimitLamports(quotedLamports: bigint, tolerance
 export declare function validateLaunchTerms(rewardModel: number, rewardBps: number, config?: Pick<ConfigAccount, "maxRewardBps" | "protocolFeeBps" | "sellProtocolFeeBps">): string | null;
 export declare function validateMetadata(name: string, symbol: string, uri: string): string | null;
 export declare function createTokenIx(a: CreateTokenArgs): TransactionInstruction;
-export interface TradeArgs {
+export interface TradeArgs extends CpiEventsOption {
     user: PublicKey;
     mint: PublicKey;
     /**
@@ -102,11 +109,18 @@ export interface TradeArgs {
     /** Unix seconds after which the program rejects the trade. */
     deadline: bigint;
     programId?: PublicKey;
+    /**
+     * A partner's key: its referral account (`curveReferralPda`) is appended, and on chain it
+     * receives `Config.referral_share_bps` of DEEP's protocol fee. The trader pays the same.
+     */
+    referrer?: PublicKey;
 }
 export declare const buyIx: (a: TradeArgs) => TransactionInstruction;
 export declare const sellIx: (a: TradeArgs) => TransactionInstruction;
 /** Emergency pause toggle. Only succeeds when `admin` is Config.admin (enforced on-chain). */
-export declare function setPausedIx(admin: PublicKey, paused: boolean, programId?: PublicKey): TransactionInstruction;
+export declare function setPausedIx(admin: PublicKey, paused: boolean, programId?: PublicKey, 
+/** @deprecated Ignored: the event-CPI accounts are always included. */
+_cpiEvents?: boolean): TransactionInstruction;
 /** min-out after applying slippage tolerance (bps). Rounds down. */
 export declare function applySlippage(expected: bigint, slippageBps: number): bigint;
 export interface BondingCurveAccount {
@@ -146,6 +160,14 @@ export interface BondingCurveAccount {
     rewardModel: number;
     /** v3: Holder reward fees held on the curve until `sweepHolderFeesIx`. 0n before v3. */
     holderFeesUnclaimed: bigint;
+    /**
+     * v4 (multi-quote): the curve's quote asset. `PublicKey.default` = native SOL (every v1-v3
+     * curve). For a token-quoted curve every `*Sol*` amount (reserves, fees) is in this mint's
+     * base units, and it trades through `buyV2Ix` / `sellV2Ix`.
+     */
+    quoteMint?: PublicKey;
+    /** v4: quote units `fund_graduation` took out of the migration fee (0n otherwise). */
+    rentQuoteSpent?: bigint;
 }
 /** v1 layout (deployed on devnet before the v2 upgrade; migrate with migrateCurveIx). */
 export declare const BONDING_CURVE_V1_SIZE: number;
@@ -170,7 +192,10 @@ export declare function curveTotalFeeBps(curve: Pick<BondingCurveAccount, "proto
     buy: number;
     sell: number;
 };
-/** Accepts v1 (177 B), v2 (185 B) (neither migrated yet) and v3 (196 B) accounts. */
+/**
+ * Accepts v1 (177 B), v2 (185 B) (neither migrated yet), v3 (196 B, SOL) and v4 (236 B,
+ * token-quoted) accounts.
+ */
 export declare function decodeBondingCurve(data: Uint8Array): BondingCurveAccount;
 export interface ConfigAccount {
     admin: PublicKey;
@@ -204,7 +229,9 @@ export interface ConfigAccount {
      * 0 on a v1/v2 account (`migrate_config` then writes 500).
      */
     maxRewardBps: number;
-    /** v3: reserved (stored, read by no instruction). */
+    /** v3: the referrer's share of DEEP's protocol fee, bps (`Config.referral_share_bps`). */
+    referralShareBps?: number;
+    /** @deprecated Old name of `referralShareBps` (same value). */
     reservedBps: number;
 }
 /** v1 layout (deployed on devnet before the v2 upgrade; migrate with migrateConfigIx). */
@@ -220,3 +247,4 @@ export declare const CONFIG_SIZE: number;
 export declare function configFeeSchedule(c: ConfigAccount): FeeSchedule;
 /** Accepts v1 (213 B), v2 (215 B) and v3 (221 B) accounts. */
 export declare function decodeConfig(data: Uint8Array): ConfigAccount;
+export * from "./metadata-upload.js";

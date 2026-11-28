@@ -51,6 +51,26 @@ export interface RewardRoundView {
   createdAt: number;
 }
 
+/**
+ * AUTO-SEND progress of a distributor's active round, in wallets:
+ * `leaves = paid + toSend + claimOnly`. Written by the payout job while it sends, so it can
+ * be a few seconds behind the chain.
+ */
+export interface RewardAutoSendProgress {
+  /** The round these counts belong to (the distributor's active round). */
+  round: number;
+  /** Wallets in the round's tree. */
+  leaves: number;
+  /** Wallets that have received everything the tree gives them (sent, or claimed themselves). */
+  paid: number;
+  /** Wallets still waiting for their payout to be sent. */
+  toSend: number;
+  /** Wallets with an unpaid amount that is not sent automatically (below the threshold, or the wallet cannot receive a send): they claim. */
+  claimOnly: number;
+  /** When the counts were last written, unix ms. */
+  updatedAt: number;
+}
+
 export interface RewardDistributorView {
   address: string;
   rewardMint: string;
@@ -68,6 +88,12 @@ export interface RewardDistributorView {
   snapshotSlot: string;
   dataHash: string;
   hasPendingRoot: boolean;
+  /**
+   * AUTO-SEND progress of the active round ("sent `paid` of `leaves`, `toSend` still to
+   * send"); null when the payout job has not counted this round (claim mode, a reward asset
+   * that is never sent automatically, or a round it has not reached yet).
+   */
+  autoSend: RewardAutoSendProgress | null;
 }
 
 /** GET /v1/rewards/:mint */

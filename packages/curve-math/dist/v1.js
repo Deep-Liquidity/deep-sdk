@@ -89,12 +89,14 @@ export function validateFeesV1(f) {
  * check of the Config, see `validateMaxRewardBps`.)
  */
 export function validateFeeSchedule(s) {
-    const rewards = [s.creatorFeeBps, s.maxRewardBps, s.reservedBps];
+    const rewards = [s.creatorFeeBps, s.maxRewardBps, s.holderRewardBps ?? 0n];
     const reward = rewards.reduce((a, b) => (b > a ? b : a));
     for (const protocol of [s.buyProtocolFeeBps, s.sellProtocolFeeBps])
         validateFees({ protocolFeeBps: protocol, creatorFeeBps: reward });
     if (rewards.some((r) => r < 0n))
         throw new CurveMathError("InvalidFee", "negative reward rate");
+    if (s.referralShareBps < 0n || s.referralShareBps > MAX_REFERRAL_SHARE_BPS)
+        throw new CurveMathError("InvalidFee", "referral share above the 50% ceiling");
 }
 /** `Config.max_reward_bps` must be within the hard ceiling (InvalidRewardRate on chain). */
 export function validateMaxRewardBps(maxRewardBps) {
@@ -119,6 +121,26 @@ export function snapshotFees(s, rewardModel, rewardBps = V1_CURVE_REWARD_BPS) {
     validateFeesV1(f);
     return f;
 }
+/**
+ * Hard ceiling of the referral share: the part of DEEP's OWN protocol fee a trade's referrer
+ * receives (50%). Mirrors deep-curve `math::MAX_REFERRAL_SHARE_BPS`.
+ */
+export const MAX_REFERRAL_SHARE_BPS = 5000n;
+/** The owner's referral share (2026-10-12): 20% of DEEP's protocol fee. */
+export const DEFAULT_REFERRAL_SHARE_BPS = 2000n;
+/**
+ * Splits DEEP's protocol fee of one trade with its referrer (deep-curve `math::referral_split`).
+ * The trader pays the same either way; `referral + protocol === protocolFee`.
+ */
+export function referralSplit(protocolFee, shareBps) {
+    if (shareBps < 0n || shareBps > MAX_REFERRAL_SHARE_BPS)
+        throw new CurveMathError("InvalidFee", "referral share above the 50% ceiling");
+    if (protocolFee < 0n || protocolFee > U64_MAX_REF)
+        throw new CurveMathError("Overflow");
+    const referral = (protocolFee * shareBps) / 10000n;
+    return { referral, protocol: protocolFee - referral };
+}
+const U64_MAX_REF = (1n << 64n) - 1n;
 /** Routes the reward part of a fee (`FeeSplit.creator`) by reward model. */
 export function routeFees(rewardModel, fees) {
     validateRewardModel(rewardModel);

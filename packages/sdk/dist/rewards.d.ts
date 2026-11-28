@@ -1,5 +1,5 @@
 import { PublicKey, TransactionInstruction } from "@solana/web3.js";
-/** deep-rewards program id (devnet/localnet keypair; not deployed until the rollout runs). */
+/** deep-rewards program id (Holder Rewards; live on mainnet since 2026-10-08, same id on every cluster). */
 export declare const DEEP_REWARDS_PROGRAM_ID: PublicKey;
 export declare const REWARDS_PAYOUT_MODE: {
     readonly claim: 0;
@@ -141,7 +141,28 @@ export interface DistributorRef {
     /** Token program of `rewardMint` (SPL Token for SOL). */
     rewardTokenProgram?: PublicKey;
 }
-/** Admin or root authority. */
+/**
+ * deep-curve's `QuoteConfig` PDA `["quote_config", quoteMint]` (an approved launch pair, e.g.
+ * DEEP). Kept for callers; since security review M-2 deep-rewards' permissionless
+ * `init_distributor` reads the token's `BondingCurve` instead (`rewardsCurvePda`).
+ */
+export declare function rewardsQuoteConfigPda(quoteMint: PublicKey, curveProgramId?: PublicKey): PublicKey;
+/**
+ * deep-curve's `BondingCurve` PDA `["curve", mint]`. deep-rewards reads it (owner, discriminator,
+ * the v4 `quote_mint` at byte 196) to make `init_distributor` permissionless for a token launched
+ * on deep-curve with that quote (security review M-2). Defined here so deep-rewards' check and
+ * this SDK agree on one derivation.
+ */
+export declare function rewardsCurvePda(mint: PublicKey, curveProgramId?: PublicKey): PublicKey;
+/**
+ * `init_distributor` by ANYONE (the payer funds the vault's ATA and the distributor's rent)
+ * for a token launched on deep-curve with `rewardMint` as its quote (multi-quote curves,
+ * docs/MULTI_QUOTE.md 6): the admin accounts, then the token's deep-curve `BondingCurve` as the
+ * one remaining account. The program refuses it (Unauthorized) for any other (mint, reward
+ * mint): a SOL curve, a curve with another quote, a mint that was not launched on deep-curve.
+ */
+export declare function rewardsInitDistributorPermissionlessIx(payer: PublicKey, d: DistributorRef, programId?: PublicKey, curveProgramId?: PublicKey): TransactionInstruction;
+/** Admin or root authority (anyone for an approved quote: `rewardsInitDistributorPermissionlessIx`). */
 export declare function rewardsInitDistributorIx(authority: PublicKey, d: DistributorRef, programId?: PublicKey): TransactionInstruction;
 export declare function rewardsDepositSolIx(depositor: PublicKey, mint: PublicKey, amount: bigint, programId?: PublicKey): TransactionInstruction;
 export declare function rewardsDepositTokenIx(depositor: PublicKey, depositorToken: PublicKey, d: DistributorRef, amount: bigint, programId?: PublicKey): TransactionInstruction;

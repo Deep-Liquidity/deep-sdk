@@ -1,5 +1,5 @@
 /**
- * Creator fees, both venues, SIMULATED on devnet. Nothing is signed or sent.
+ * Creator fees, both venues, SIMULATED on mainnet. Nothing is signed or sent.
  *
  *   pnpm --filter @deep/sdk exec tsx examples/claim-creator-fees.ts [--mint <mint>] [--payer <fee payer>] [--rpc <url>]
  *
@@ -11,7 +11,7 @@
  *
  * The creator's key is only named as a signer: with sigVerify off the RPC does not check
  * signatures, so the simulation shows exactly what the program would do. --payer (fee payer)
- * defaults to a funded devnet key. Without --mint, the curve with the most unclaimed fees is used.
+ * defaults to a funded key. Without --mint, the curve with the most unclaimed fees is used.
  */
 import { ComputeBudgetProgram, PublicKey } from "@solana/web3.js";
 import { Buffer } from "buffer";
@@ -29,10 +29,10 @@ import {
   discriminator,
   graduationPoolPda,
 } from "@deepliquidity/sdk";
-import { args, devnet, fundedKey, simulate, sol } from "./_shared.js";
+import { args, connect, fundedKey, simulate, sol } from "./_shared.js";
 
 const a = args({ mint: { type: "string" } });
-const conn = await devnet(a.rpc);
+const conn = await connect(a.rpc);
 const cfg = decodeConfig((await conn.getAccountInfo(configPda()))!.data);
 const payer = a.payer
   ? new PublicKey(a.payer)

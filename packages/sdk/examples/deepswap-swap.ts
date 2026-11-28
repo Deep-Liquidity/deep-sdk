@@ -1,13 +1,13 @@
 /**
  * Swap on a DeepSwap (deep-amm) pool: read PoolState + AmmConfig + vaults, quote with the
  * program's integer math (trade fee, creator fee, Token-2022 transfer fees), build
- * wrap → swap_base_input → unwrap, and SIMULATE it on devnet. Nothing is signed or sent.
+ * wrap → swap_base_input → unwrap, and SIMULATE it on mainnet. Nothing is signed or sent.
  *
  *   pnpm --filter @deep/sdk exec tsx examples/deepswap-swap.ts [--mint <graduated mint> | --pool <pool>] \
  *     [--side buy|sell] [--amount <input base units>] [--slippage-bps 100] [--payer <public key>] [--rpc <url>]
  *
  * buy = SOL in, sell = token in (pools with WSOL on one side). Without --mint/--pool the first
- * deep-amm pool found on devnet is used. --payer defaults to a funded devnet key; then --side sell
+ * deep-amm pool found on chain is used. --payer defaults to a funded key; then --side sell
  * runs a round trip in ONE simulated transaction (buy 0.01 SOL, sell exactly what it bought),
  * quoting the second leg against the reserves after the first. With --payer, sell needs a holder.
  */
@@ -44,7 +44,7 @@ import {
   quoteCpmmSwapWithTransferFees,
   type MintTransferFeeConfig,
 } from "@deepliquidity/sdk";
-import { args, devnet, fundedKey, simulate } from "./_shared.js";
+import { args, connect, fundedKey, simulate } from "./_shared.js";
 
 const a = args({
   mint: { type: "string" },
@@ -53,7 +53,7 @@ const a = args({
   amount: { type: "string" },
   "slippage-bps": { type: "string", default: "100" },
 });
-const conn = await devnet(a.rpc);
+const conn = await connect(a.rpc);
 
 let poolId: PublicKey;
 if (a.pool) poolId = new PublicKey(a.pool);

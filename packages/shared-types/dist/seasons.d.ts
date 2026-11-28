@@ -1,0 +1,229 @@
+/**
+ * Weekly seasons (docs/SEASONS.md, owner request 2026-10-22). A season runs from Monday
+ * 00:00 UTC to the next Monday 00:00 UTC. Its boards use the existing leaderboard metrics over
+ * that window; at the end the standings are frozen into a stored snapshot and stay browsable.
+ *
+ * Prizes are optional, set by DEEP's admin per season and per board (rank → lamports), and paid
+ * by the owner by hand from the treasury; the admin records each payout's transaction
+ * signature. No program change and no funds held by this feature. The follower count is never
+ * a season board (it can be gamed).
+ *
+ * Main API host (traders, creators, prizes, payouts):
+ *   GET /v1/seasons                                   → SeasonList
+ *   GET /v1/seasons/:id/traders ?offset ?limit        → SeasonTraderBoard   (:id or "current")
+ *   GET /v1/seasons/:id/creators ?offset ?limit       → SeasonCreatorBoard
+ *   GET /v1/seasons/:id/wallets/:wallet               → SeasonStanding
+ *   GET /v1/traders/:wallet/week ?season              → TraderWeek ("My week")
+ * Social host (referrers: who brought traders in; bragging rights only):
+ *   GET /v1/seasons/:id/referrers ?offset ?limit      → SeasonReferrerBoard
+ */
+import type { ProfileCard } from "./social.js";
+export declare const SEASON_DAY_MS = 86400000;
+export declare const SEASON_LENGTH_MS: number;
+/**
+ * The default first season (a Monday, "YYYY-MM-DD"): seasons before it do not exist. The main
+ * API's SEASONS_FIRST overrides it per deployment.
+ */
+export declare const DEFAULT_FIRST_SEASON = "2026-10-26";
+/** Owner default 2026-10-22: 50 SOL traded in the season week to be prize-eligible. */
+export declare const DEFAULT_SEASON_MIN_VOLUME_LAMPORTS = "50000000000";
+/** Creators need this many graduations in the season to be prize-eligible (default). */
+export declare const DEFAULT_SEASON_CREATOR_MIN_GRADUATED = 1;
+/** Highest rank a prize may be set for. */
+export declare const SEASON_MAX_PRIZE_RANK = 100;
+export type SeasonBoardKind = "traders" | "creators" | "referrers";
+/** Boards a prize can be set on (the main API's). Referrers are bragging rights only. */
+export type SeasonPrizeBoard = "traders" | "creators";
+export declare const SEASON_PRIZE_BOARDS: readonly SeasonPrizeBoard[];
+/** Monday 00:00 UTC of the week containing `ms`. */
+export declare function seasonStart(ms: number): number;
+/** "YYYY-MM-DD" of a season's Monday. */
+export declare const seasonIdOf: (ms: number) => string;
+/** The season's window [from, to) in unix ms, or null when `id` is not a Monday date. */
+export declare function seasonWindow(id: string): {
+    id: string;
+    from: number;
+    to: number;
+} | null;
+/** "Oct 26 – Nov 2" (UTC), for cards and titles. */
+export declare function seasonLabel(id: string): string;
+export type SeasonStatus = "upcoming" | "live" | "final";
+export interface SeasonInfo {
+    /** "YYYY-MM-DD" of its Monday. */
+    id: string;
+    /** unix ms, inclusive. */
+    from: number;
+    /** unix ms, exclusive (the next Monday 00:00 UTC). */
+    to: number;
+    status: SeasonStatus;
+    /** When the standings were frozen (final seasons), unix ms. */
+    frozenAt: number | null;
+}
+export interface SeasonPrize {
+    /** Prize rank: 1 = the best prize-eligible entry on the board. */
+    rank: number;
+    /** Lamports, decimal string. */
+    lamports: string;
+}
+export interface SeasonPayout {
+    board: SeasonPrizeBoard;
+    rank: number;
+    wallet: string;
+    lamports: string;
+    /** The treasury transaction that paid it (verified on chain when recorded). */
+    signature: string;
+    /** unix ms */
+    paidAt: number;
+}
+export interface SeasonRules {
+    /** Lamports traded in the season (self-trades excluded) to be prize-eligible. */
+    minVolumeLamports: string;
+    /** Graduations in the season a creator needs to be prize-eligible. */
+    creatorMinGraduated: number;
+    /** The rules in plain words, in the order the public page shows them. */
+    text: string[];
+}
+/** Why an entry is on the board but cannot win a prize. */
+export type SeasonIneligible = "below_minimum" | "disqualified";
+interface SeasonEntryBase {
+    /** Place on the board (every entry, eligible or not). */
+    rank: number;
+    wallet: string;
+    eligible: boolean;
+    ineligible?: SeasonIneligible;
+    /** Place among prize-eligible entries; null when not eligible. */
+    prizeRank: number | null;
+    /** Lamports of the prize set for `prizeRank`, or null. */
+    prize: string | null;
+    /** Set once DEEP recorded the payout. */
+    payout: {
+        signature: string;
+        paidAt: number;
+    } | null;
+}
+export interface SeasonTraderEntry extends SeasonEntryBase {
+    /** Σ SOL out − Σ SOL in of positions closed in the season, lamports, signed. */
+    realized: string;
+    closed: number;
+    wins: number;
+    losses: number;
+    trades: number;
+    /** Lamports traded in the season (buys gross, sells net), self-trades excluded. */
+    volume: string;
+    /** Fills left out as self-trades (bought and sold the same token in one transaction). */
+    selfTrades: number;
+    coverage: "complete" | "partial";
+}
+export interface SeasonCreatorEntry extends SeasonEntryBase {
+    /** Launches in the season and their state when the board was computed. */
+    launched: number;
+    bonding: number;
+    graduating: number;
+    graduated: number;
+    graduationRateBps: number;
+}
+interface SeasonBoardBase<E> {
+    season: SeasonInfo;
+    board: SeasonPrizeBoard;
+    /** When the standings were computed (live: up to 5 min old; final: the freeze). */
+    asOf: number;
+    entries: E[];
+    total: number;
+    offset: number;
+    limit: number;
+    rules: SeasonRules;
+    /** Prizes set for this board; empty = bragging rights only. */
+    prizes: SeasonPrize[];
+    source: "indexer";
+}
+export type SeasonTraderBoard = SeasonBoardBase<SeasonTraderEntry>;
+export type SeasonCreatorBoard = SeasonBoardBase<SeasonCreatorEntry>;
+export interface SeasonList {
+    current: SeasonInfo;
+    /** Newest first: the current season (unless upcoming) and every final one. */
+    seasons: SeasonInfo[];
+}
+export interface SeasonStanding {
+    season: SeasonInfo;
+    wallet: string;
+    asOf: number;
+    traders: {
+        entry: SeasonTraderEntry | null;
+        total: number;
+    };
+    creators: {
+        entry: SeasonCreatorEntry | null;
+        total: number;
+    };
+}
+/** "My week": a wallet's realized result in one season, by UTC day. */
+export interface TraderWeek {
+    wallet: string;
+    season: SeasonInfo;
+    asOf: number;
+    realized: string;
+    closed: number;
+    wins: number;
+    losses: number;
+    trades: number;
+    volume: string;
+    /** Seven UTC days Monday→Sunday: realized of the positions closed that day. */
+    days: {
+        day: string;
+        realized: string;
+        closed: number;
+    }[];
+    coverage: "complete" | "partial";
+    source: "indexer";
+}
+export interface SeasonReferrerEntry {
+    rank: number;
+    user: ProfileCard;
+    /** Wallets this profile brought in (attributed) during the season. */
+    invited: number;
+    /** Referred wallets (any time) that traded during the season. */
+    activeTraders: number;
+    /** Their indexed volume during the season, lamports. */
+    volumeLamports: string;
+}
+export interface SeasonReferrerBoard {
+    season: SeasonInfo;
+    board: "referrers";
+    asOf: number;
+    entries: SeasonReferrerEntry[];
+    offset: number;
+    limit: number;
+    /** Referral links pay nothing; this board is bragging rights only. */
+    prizes: [];
+}
+export interface SeasonConfig {
+    minVolumeLamports: string;
+    creatorMinGraduated: number;
+    prizes: Record<SeasonPrizeBoard, SeasonPrize[]>;
+    /** null: the defaults (nothing stored for this season). */
+    updatedAt: number | null;
+    updatedBy: string | null;
+}
+export interface SeasonDisqualification {
+    board: SeasonPrizeBoard;
+    wallet: string;
+    reason: string;
+    by: string;
+    at: number;
+}
+export interface AdminSeason {
+    season: SeasonInfo;
+    config: SeasonConfig;
+    disqualified: SeasonDisqualification[];
+    payouts: SeasonPayout[];
+    /** Who wins each prize now (final seasons: what the payout must match). */
+    winners: {
+        board: SeasonPrizeBoard;
+        rank: number;
+        wallet: string | null;
+        lamports: string;
+    }[];
+}
+/** The public rules in plain words (the season page shows these, nothing else). */
+export declare function seasonRulesText(c: Pick<SeasonConfig, "minVolumeLamports" | "creatorMinGraduated" | "prizes">): string[];
+export {};

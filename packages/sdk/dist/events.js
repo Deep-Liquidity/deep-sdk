@@ -66,6 +66,19 @@ class Reader {
         this.o += size;
         return p;
     }
+    /** An appended `quote_mint` (multi-quote), when present. */
+    quoteMint() {
+        return this.remaining() >= 32 ? { quoteMint: this.pubkey() } : {};
+    }
+    quoteParams() {
+        return {
+            launchesEnabled: this.bool(),
+            initialVirtualQuote: this.u64(),
+            solRoutePool: this.pubkey(),
+            maxRentSlippageBps: this.u16(),
+            issuerControlledOk: this.u8(),
+        };
+    }
     string() {
         this.need(4);
         const len = this.v.getUint32(this.o, true);
@@ -90,6 +103,7 @@ const DECODERS = {
         tokenTotalSupply: r.u64(),
         ...(r.remaining() >= 1 ? { rewardModel: r.u8() } : {}),
         ...(r.remaining() >= 2 ? { rewardBps: r.u16() } : {}),
+        ...r.quoteMint(),
     }),
     TradeEvent: (r) => ({
         name: "TradeEvent",
@@ -107,13 +121,20 @@ const DECODERS = {
         timestamp: r.i64(),
         // appended in DEEP V1 Phase 2 (u8 reward_model, u64 holder_fee); older events end here
         ...(r.remaining() >= 9 ? { rewardModel: r.u8(), holderFee: r.u64() } : { holderFee: 0n }),
+        ...r.quoteMint(),
     }),
-    CurveCompleted: (r) => ({ name: "CurveCompleted", mint: r.pubkey(), realSolReserves: r.u64() }),
+    CurveCompleted: (r) => ({
+        name: "CurveCompleted",
+        mint: r.pubkey(),
+        realSolReserves: r.u64(),
+        ...r.quoteMint(),
+    }),
     CreatorFeesClaimed: (r) => ({
         name: "CreatorFeesClaimed",
         mint: r.pubkey(),
         creator: r.pubkey(),
         amount: r.u64(),
+        ...r.quoteMint(),
     }),
     Graduated: (r) => ({
         name: "Graduated",
@@ -123,6 +144,7 @@ const DECODERS = {
         burnedTokens: r.u64(),
         migrationFee: r.u64(),
         timestamp: r.i64(),
+        ...r.quoteMint(),
     }),
     PauseChanged: (r) => ({ name: "PauseChanged", paused: r.bool() }),
     ConfigUpdated: (r) => ({ name: "ConfigUpdated", admin: r.pubkey() }),
@@ -137,6 +159,59 @@ const DECODERS = {
         name: "ProtocolFeesWithdrawn",
         recipient: r.pubkey(),
         amount: r.u64(),
+    }),
+    ReferralFee: (r) => ({
+        name: "ReferralFee",
+        referrer: r.pubkey(),
+        mint: r.pubkey(),
+        trader: r.pubkey(),
+        isBuy: r.bool(),
+        protocolFee: r.u64(),
+        amount: r.u64(),
+        ...r.quoteMint(),
+    }),
+    QuoteConfigUpdated: (r) => ({
+        name: "QuoteConfigUpdated",
+        quoteMint: r.pubkey(),
+        params: r.quoteParams(),
+    }),
+    QuoteConfigUpdateQueued: (r) => ({
+        name: "QuoteConfigUpdateQueued",
+        quoteMint: r.pubkey(),
+        eta: r.i64(),
+        queuedAt: r.i64(),
+        params: r.quoteParams(),
+    }),
+    QuoteConfigUpdateCancelled: (r) => ({
+        name: "QuoteConfigUpdateCancelled",
+        quoteMint: r.pubkey(),
+        eta: r.i64(),
+    }),
+    GraduationFunded: (r) => ({
+        name: "GraduationFunded",
+        mint: r.pubkey(),
+        quoteMint: r.pubkey(),
+        quoteSpent: r.u64(),
+        lamports: r.u64(),
+    }),
+    GradRentSwept: (r) => ({ name: "GradRentSwept", mint: r.pubkey(), lamports: r.u64() }),
+    QuoteExcessSwept: (r) => ({
+        name: "QuoteExcessSwept",
+        mint: r.pubkey(),
+        quoteMint: r.pubkey(),
+        amount: r.u64(),
+    }),
+    ReferralQuoteClaimed: (r) => ({
+        name: "ReferralQuoteClaimed",
+        referrer: r.pubkey(),
+        quoteMint: r.pubkey(),
+        amount: r.u64(),
+    }),
+    ReferralClaimed: (r) => ({ name: "ReferralClaimed", referrer: r.pubkey(), amount: r.u64() }),
+    ReferralApprovalChanged: (r) => ({
+        name: "ReferralApprovalChanged",
+        referrer: r.pubkey(),
+        approved: r.bool(),
     }),
 };
 const hex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
@@ -194,6 +269,7 @@ const FEE_DISC = {
     HolderFeesSwept: hex(discriminator("event", "HolderFeesSwept")),
     BuilderFeePaid: hex(discriminator("event", "BuilderFeePaid")),
     RevenueDistributed: hex(discriminator("event", "RevenueDistributed")),
+    TokenRevenueDistributed: hex(discriminator("event", "TokenRevenueDistributed")),
     SplitterUpdated: hex(discriminator("event", "SplitterUpdated")),
     SplitterUpdateQueued: hex(discriminator("event", "SplitterUpdateQueued")),
     SplitterUpdateCancelled: hex(discriminator("event", "SplitterUpdateCancelled")),
@@ -208,6 +284,8 @@ function borsh(b) {
             throw new RangeError("event data truncated");
     };
     const r = {
+        /** Bytes not read yet: how appended (newer) fields are detected. */
+        remaining: () => b.length - o,
         u16: () => {
             need(2);
             const x = v.getUint16(o, true);
@@ -277,7 +355,12 @@ export function decodeFeeEvent(data) {
     if (d === FEE_DISC.ProtocolFeesSwept) {
         if (b.length < 40)
             throw new RangeError("event data truncated");
-        return { name: "ProtocolFeesSwept", mint: pk(0), amount: v.getBigUint64(32, true) };
+        return {
+            name: "ProtocolFeesSwept",
+            mint: pk(0),
+            amount: v.getBigUint64(32, true),
+            ...(b.length >= 72 ? { quoteMint: pk(40) } : {}),
+        };
     }
     if (d === FEE_DISC.HolderFeesSwept) {
         if (b.length < 72)
@@ -287,6 +370,7 @@ export function decodeFeeEvent(data) {
             mint: pk(0),
             holderVault: pk(32),
             amount: v.getBigUint64(64, true),
+            ...(b.length >= 104 ? { quoteMint: pk(72) } : {}),
         };
     }
     if (d === FEE_DISC.BuilderFeePaid) {
@@ -316,6 +400,23 @@ export function decodeFeeEvent(data) {
             retained: r.u64(),
             wsolUnwrapped: r.u64(),
             timestamp: r.i64(),
+        };
+    }
+    if (d === FEE_DISC.TokenRevenueDistributed) {
+        const r = borsh(b);
+        return {
+            name: "TokenRevenueDistributed",
+            mint: r.pk(),
+            base: r.u64(),
+            retainedIn: r.u64(),
+            builderAmount: r.u64(),
+            builderPaidTotal: r.u64(),
+            baseTotal: r.u128(),
+            wallets: r.vec(r.pk),
+            amounts: r.vec(r.u64),
+            retained: r.u64(),
+            timestamp: r.i64(),
+            ...(r.remaining() >= 8 ? { builderOwed: r.u64() } : {}),
         };
     }
     if (d === FEE_DISC.SplitterUpdated) {

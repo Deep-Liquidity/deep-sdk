@@ -20,8 +20,10 @@ import {
   type AccountMeta,
 } from "@solana/web3.js";
 import { DEEP_CURVE_PROGRAM_ID, discriminator } from "./constants.js";
+import { eventCpiMetas, type CpiEventsOption } from "./event-cpi-accounts.js";
 import { deepAmmPermissionPda } from "./deep-amm.js";
 import { DEEP_REWARDS_PROGRAM_ID, holderVaultPda } from "./rewards.js";
+import { ALL_QUOTE_MINTS, isQuoteMint } from "./quotes.js";
 import { feeVaultPda, feeVaultWsolAta } from "./splitter.js";
 import {
   cpmmAuthority,
@@ -36,7 +38,7 @@ const enc = new TextEncoder();
 const BPF_LOADER_UPGRADEABLE = new PublicKey("BPFLoaderUpgradeab1e11111111111111111111111");
 
 /** Raydium cp-swap's devnet create-pool fee receiver (legacy; graduation now targets deep-amm). */
-export const CPMM_CREATE_POOL_FEE_RECEIVER_DEVNET = new PublicKey(
+export const CPMM_CREATE_POOL_FEE_RECEIVER_DEVNET = /* @__PURE__ */ new PublicKey(
   "3oE58BKVt8KuYkGxx8zBojugnymWmBiyafWgMrnb6eYy",
 );
 
@@ -70,24 +72,63 @@ export function graduationPayerPda(programId = DEEP_CURVE_PROGRAM_ID) {
  */
 export const DEEP_GRADUATION_PAYER = new PublicKey("GwW8P2V5mxfPosGEwtcNuUuzx6FVdzPZrapApn8ufYZF");
 
+/**
+ * deep-amm `deep_keys::create_pool_fee_waived` (multi-quote curves, docs/MULTI_QUOTE.md 4):
+ * `initialize_with_permission[_v1]` charges no create-pool fee when the payer is
+ * `DEEP_GRADUATION_PAYER` and neither mint is WSOL (the graduation of a token-quoted curve).
+ * A SOL graduation and every other pool creation pay `deepAmmCreatePoolFeeCharged(config)`.
+ */
+export function deepAmmCreatePoolFeeWaived(
+  payer: PublicKey,
+  mintA: PublicKey,
+  mintB: PublicKey,
+): boolean {
+  return (
+    payer.equals(DEEP_GRADUATION_PAYER) && !mintA.equals(NATIVE_MINT) && !mintB.equals(NATIVE_MINT)
+  );
+}
+
 /** The deep-curve-owned PDA used as the Raydium pool_state (un-griefable). */
 export function graduationPoolPda(mint: PublicKey, programId = DEEP_CURVE_PROGRAM_ID) {
   return pda([enc.encode("raydium_pool"), mint.toBytes()], programId);
 }
 
 /**
- * True only for the pool deep-curve created when `token` graduated. Anyone can open
- * other pools for the same pair (any price, any AmmConfig), so UIs must not treat those
- * as the token's DEEP market. Pure: needs only the pool address and its two mints.
+ * True only for the pool deep-curve created when a token graduated: a pair of the token and
+ * an approved quote (`quotes`, default every approved quote mint: SOL, DEEP, USDC, USDT)
+ * whose address is the token's graduation PDA. Anyone can open other pools for the same pair
+ * (any price, any AmmConfig), so UIs must not treat those as the token's DEEP market. Pure:
+ * needs only the pool address and its two mints. A pair of two approved quotes (the DEEP
+ * token's own DEEP/SOL pool) is checked both ways; the PDA includes the token's mint, so only
+ * the real token side can match.
  */
 export function isGraduationPool(
   poolId: PublicKey,
   mint0: PublicKey,
   mint1: PublicKey,
   programId = DEEP_CURVE_PROGRAM_ID,
+  quotes: readonly PublicKey[] = ALL_QUOTE_MINTS,
 ): boolean {
-  const token = mint0.equals(NATIVE_MINT) ? mint1 : mint1.equals(NATIVE_MINT) ? mint0 : null;
-  return !!token && graduationPoolPda(token, programId).equals(poolId);
+  return graduationPoolToken(poolId, mint0, mint1, programId, quotes) !== null;
+}
+
+/**
+ * The graduated token and its quote when `poolId` is a graduation pool (see
+ * `isGraduationPool`), otherwise null.
+ */
+export function graduationPoolToken(
+  poolId: PublicKey,
+  mint0: PublicKey,
+  mint1: PublicKey,
+  programId = DEEP_CURVE_PROGRAM_ID,
+  quotes: readonly PublicKey[] = ALL_QUOTE_MINTS,
+): { token: PublicKey; quote: PublicKey } | null {
+  if (mint0.equals(mint1)) return null;
+  if (isQuoteMint(mint1, quotes) && graduationPoolPda(mint0, programId).equals(poolId))
+    return { token: mint0, quote: mint1 };
+  if (isQuoteMint(mint0, quotes) && graduationPoolPda(mint1, programId).equals(poolId))
+    return { token: mint1, quote: mint0 };
+  return null;
 }
 
 /** Holds the single queued (timelocked) config change. */
@@ -176,7 +217,12 @@ export interface ConfigParamsArgs {
    * rate their creator chose.
    */
   maxRewardBps?: number;
-  /** v3: reserved (stored, read by no instruction). Defaults to 0. */
+  /**
+   * `Config.referral_share_bps` (the field keeps its old SDK name here, so existing callers
+   * compile): the referrer's share of DEEP's protocol fee, bps, at most 5000 (50%), not a
+   * trader fee. Defaults to 2000 (20%, the owner's rate, 2026-10-12). A caller that re-queues
+   * the current config should pass the decoded `referralShareBps` through.
+   */
   reservedBps?: number;
 }
 
@@ -198,6 +244,7 @@ export function configParamsOf(c: {
   sellProtocolFeeBps: number;
   maxRewardBps: number;
   reservedBps: number;
+  referralShareBps?: number;
 }): Required<ConfigParamsArgs> {
   return {
     feeRecipient: c.feeRecipient,
@@ -215,9 +262,12 @@ export function configParamsOf(c: {
     launchFeeUsdCents: c.launchFeeUsdCents,
     sellProtocolFeeBps: c.sellProtocolFeeBps,
     maxRewardBps: c.maxRewardBps,
-    reservedBps: c.reservedBps,
+    reservedBps: c.referralShareBps ?? c.reservedBps,
   };
 }
+
+/** The owner's referral share (2026-10-12), bps; mirrors curve-math DEFAULT_REFERRAL_SHARE_BPS. */
+export const DEFAULT_REFERRAL_SHARE_BPS_U16 = 2_000;
 
 /** Program-side bound (MAX_TIMELOCK_SECONDS) and the recommended mainnet value. */
 export const MAX_TIMELOCK_SECONDS = 30 * 24 * 3600;
@@ -240,7 +290,7 @@ export function encodeConfigParams(p: ConfigParamsArgs): Buffer {
     .u16(p.launchFeeUsdCents ?? 0)
     .u16(p.sellProtocolFeeBps ?? p.protocolFeeBps)
     .u16(p.maxRewardBps ?? 0)
-    .u16(p.reservedBps ?? 0)
+    .u16(p.reservedBps ?? DEFAULT_REFERRAL_SHARE_BPS_U16)
     .done();
 }
 
@@ -275,6 +325,8 @@ export function queueConfigUpdateIx(
   admin: PublicKey,
   params: ConfigParamsArgs,
   programId = DEEP_CURVE_PROGRAM_ID,
+  /** @deprecated Ignored: the event-CPI accounts are always included. */
+  _cpiEvents?: boolean,
 ): TransactionInstruction {
   return new TransactionInstruction({
     programId,
@@ -283,6 +335,7 @@ export function queueConfigUpdateIx(
       meta(configPdaOf(programId)),
       meta(pendingConfigPda(programId), true),
       meta(SystemProgram.programId),
+      ...eventCpiMetas(programId),
     ],
     data: Buffer.concat([
       Buffer.from(discriminator("global", "queue_config_update")),
@@ -295,10 +348,18 @@ export function queueConfigUpdateIx(
  * Timelocked config change, step 2. Permissionless (no signer in the account list):
  * any fee payer can execute once the queued change's eta has passed.
  */
-export function applyConfigUpdateIx(programId = DEEP_CURVE_PROGRAM_ID): TransactionInstruction {
+export function applyConfigUpdateIx(
+  programId = DEEP_CURVE_PROGRAM_ID,
+  /** @deprecated Ignored: the event-CPI accounts are always included. */
+  _cpiEvents?: boolean,
+): TransactionInstruction {
   return new TransactionInstruction({
     programId,
-    keys: [meta(configPdaOf(programId), true), meta(pendingConfigPda(programId), true)],
+    keys: [
+      meta(configPdaOf(programId), true),
+      meta(pendingConfigPda(programId), true),
+      ...eventCpiMetas(programId),
+    ],
     data: Buffer.from(discriminator("global", "apply_config_update")),
   });
 }
@@ -307,6 +368,8 @@ export function applyConfigUpdateIx(programId = DEEP_CURVE_PROGRAM_ID): Transact
 export function cancelConfigUpdateIx(
   admin: PublicKey,
   programId = DEEP_CURVE_PROGRAM_ID,
+  /** @deprecated Ignored: the event-CPI accounts are always included. */
+  _cpiEvents?: boolean,
 ): TransactionInstruction {
   return new TransactionInstruction({
     programId,
@@ -314,6 +377,7 @@ export function cancelConfigUpdateIx(
       meta(admin, false, true),
       meta(configPdaOf(programId)),
       meta(pendingConfigPda(programId), true),
+      ...eventCpiMetas(programId),
     ],
     data: Buffer.from(discriminator("global", "cancel_config_update")),
   });
@@ -333,10 +397,16 @@ export function cancelConfigUpdateIx(
 export function sweepProtocolFeesIx(
   mint: PublicKey,
   programId = DEEP_CURVE_PROGRAM_ID,
+  /** @deprecated Ignored: the event-CPI accounts are always included. */
+  _cpiEvents?: boolean,
 ): TransactionInstruction {
   return new TransactionInstruction({
     programId,
-    keys: [meta(curvePdaOf(mint, programId), true), meta(feeVaultPda(programId), true)],
+    keys: [
+      meta(curvePdaOf(mint, programId), true),
+      meta(feeVaultPda(programId), true),
+      ...eventCpiMetas(programId),
+    ],
     data: Buffer.from(discriminator("global", "sweep_protocol_fees")),
   });
 }
@@ -354,12 +424,15 @@ export function sweepHolderFeesIx(
   mint: PublicKey,
   programId = DEEP_CURVE_PROGRAM_ID,
   rewardsProgramId = DEEP_REWARDS_PROGRAM_ID,
+  /** @deprecated Ignored: the event-CPI accounts are always included. */
+  _cpiEvents?: boolean,
 ): TransactionInstruction {
   return new TransactionInstruction({
     programId,
     keys: [
       meta(curvePdaOf(mint, programId), true),
       meta(holderVaultPda(mint, rewardsProgramId), true),
+      ...eventCpiMetas(programId),
     ],
     data: Buffer.from(discriminator("global", "sweep_holder_fees")),
   });
@@ -414,10 +487,16 @@ export function proposeAdminIx(
   admin: PublicKey,
   newAdmin: PublicKey,
   programId = DEEP_CURVE_PROGRAM_ID,
+  /** @deprecated Ignored: the event-CPI accounts are always included. */
+  _cpiEvents?: boolean,
 ): TransactionInstruction {
   return new TransactionInstruction({
     programId,
-    keys: [meta(admin, false, true), meta(configPdaOf(programId), true)],
+    keys: [
+      meta(admin, false, true),
+      meta(configPdaOf(programId), true),
+      ...eventCpiMetas(programId),
+    ],
     data: Buffer.concat([
       Buffer.from(discriminator("global", "propose_admin")),
       new W().pk(newAdmin).done(),
@@ -433,10 +512,16 @@ export function proposeAdminIx(
 export function acceptAdminIx(
   pendingAdmin: PublicKey,
   programId = DEEP_CURVE_PROGRAM_ID,
+  /** @deprecated Ignored: the event-CPI accounts are always included. */
+  _cpiEvents?: boolean,
 ): TransactionInstruction {
   return new TransactionInstruction({
     programId,
-    keys: [meta(pendingAdmin, false, true), meta(configPdaOf(programId), true)],
+    keys: [
+      meta(pendingAdmin, false, true),
+      meta(configPdaOf(programId), true),
+      ...eventCpiMetas(programId),
+    ],
     data: Buffer.from(discriminator("global", "accept_admin")),
   });
 }
@@ -448,6 +533,8 @@ export function withdrawProtocolFeesIx(
   feeRecipient: PublicKey,
   amount: bigint,
   programId = DEEP_CURVE_PROGRAM_ID,
+  /** @deprecated Ignored: the event-CPI accounts are always included. */
+  _cpiEvents?: boolean,
 ): TransactionInstruction {
   return new TransactionInstruction({
     programId,
@@ -456,6 +543,7 @@ export function withdrawProtocolFeesIx(
       meta(configPdaOf(programId)),
       meta(treasuryPdaOf(programId), true),
       meta(feeRecipient, true),
+      ...eventCpiMetas(programId),
     ],
     data: Buffer.concat([
       Buffer.from(discriminator("global", "withdraw_protocol_fees")),
@@ -468,10 +556,16 @@ export function claimCreatorFeesIx(
   creator: PublicKey,
   mint: PublicKey,
   programId = DEEP_CURVE_PROGRAM_ID,
+  /** @deprecated Ignored: the event-CPI accounts are always included. */
+  _cpiEvents?: boolean,
 ): TransactionInstruction {
   return new TransactionInstruction({
     programId,
-    keys: [meta(creator, true, true), meta(curvePdaOf(mint, programId), true)],
+    keys: [
+      meta(creator, true, true),
+      meta(curvePdaOf(mint, programId), true),
+      ...eventCpiMetas(programId),
+    ],
     data: Buffer.from(discriminator("global", "claim_creator_fees")),
   });
 }
@@ -545,7 +639,7 @@ export function rewardRecipientAddress(a: {
     : a.creator;
 }
 
-export interface GraduateArgs {
+export interface GraduateArgs extends CpiEventsOption {
   /**
    * @deprecated Ignored. `graduate` is PERMISSIONLESS and has no signer account: any wallet
    * can send it and pays only the network fee. `Config.migrationAuthority` is read by no
@@ -628,6 +722,7 @@ export function graduateIx(a: GraduateArgs): TransactionInstruction {
       meta(TOKEN_PROGRAM_ID),
       meta(ASSOCIATED_TOKEN_PROGRAM_ID),
       meta(SystemProgram.programId),
+      ...eventCpiMetas(pid),
     ],
     data: Buffer.from(discriminator("global", "graduate")),
   });

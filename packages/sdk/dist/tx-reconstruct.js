@@ -21,11 +21,13 @@
  */
 import { CurveMathError, graduationAllocation, quoteBuyV1, quoteDeepSwapExactIn as quoteV1ExactIn, quoteDeepSwapExactOut as quoteV1ExactOut, REWARD_MODEL, quoteSellV1, } from "@deepliquidity/curve-math";
 import { PublicKey } from "@solana/web3.js";
-import { decodeAmmSwapEvent, decodeAmmSwapFeesV1, parseAmmSwapEventsWithSource, swapFeesV1Match, swapReservesAfter, } from "./amm-events.js";
+import { decodeAmmSwapEvent, decodeAmmSwapFeesV1, parseAmmSwapEventsWithSource, swapFeesV1Match, swapReservesAfter, decodeAmmReferralFee, referralFeeMatch, } from "./amm-events.js";
 import { DEEP_CURVE_PROGRAM_ID, discriminator } from "./constants.js";
+import { isEventCpiData, mergeAmmSwaps, mergeIndexed, parseAmmSwapEventsFromInstructions, parseEventsFromInstructions, parseFeeEventsFromInstructions, } from "./cpi-events.js";
 import { decodeEvent, decodeFeeEvent, parseEventsFromLogs, parseFeeEventsFromLogs, } from "./events.js";
 import { configPda, curveFees, curvePda, decodeBondingCurve, decodeConfig, } from "./index.js";
 import { logsBeforeTruncation, logsTruncated } from "./log-truncation.js";
+import { curveReferralPda, decodeAmmReferralVault, decodeCurveReferral } from "./referral.js";
 import { decodeMintFacts } from "./pairs.js";
 import { feeVaultPda } from "./splitter.js";
 import { cpmmDirection, cpmmFeeModel, decodeCpmmAmmConfig, decodeCpmmPoolState, DEEP_AMM_FEE_MODEL, DEEP_AMM_PROGRAM_ID, deepSwapV1Rates, } from "./raydium-cpmm.js";
@@ -62,7 +64,11 @@ function loggedInvocations(logs, pid) {
     for (const line of logsBeforeTruncation(logs)) {
         const invoke = /^Program (\w+) invoke \[(\d+)\]$/.exec(line);
         if (invoke) {
-            const inv = invoke[1] === pid ? { depth: Number(invoke[2]), complete: false, payloads: [] } : null;
+            // the program invoking itself is an event self-CPI (cpi-events.ts), not an instruction
+            const selfCpi = invoke[1] === pid && stack[stack.length - 1] !== null && stack.length > 0;
+            const inv = invoke[1] === pid && !selfCpi
+                ? { depth: Number(invoke[2]), complete: false, payloads: [] }
+                : null;
             if (inv)
                 out.push(inv);
             stack.push(inv);
@@ -123,6 +129,9 @@ const CURVE_KINDS = kindTable([
     "create_token",
     "distribute",
     "graduate",
+    "claim_referral",
+    "close_referral",
+    "init_referral",
     "initialize_config",
     "initialize_splitter",
     "migrate_config",
@@ -132,6 +141,7 @@ const CURVE_KINDS = kindTable([
     "queue_splitter_update",
     "sell",
     "set_paused",
+    "set_referral_approved",
     "sweep_holder_fees",
     "sweep_protocol_fees",
     "withdraw_protocol_fees",
@@ -147,6 +157,15 @@ const CURVE_ACCOUNT_AT = {
     sweep_protocol_fees: 0,
     sweep_holder_fees: 0,
 };
+/**
+ * `buy` and `sell` take this many accounts; one more is the trade's referral account
+ * (docs/REFERRALS.md), which the program pays `ReferralFee.amount` out of the curve account
+ * directly (no instruction shows it) and logs BEFORE the trade's `TradeEvent`.
+ */
+const TRADE_ACCOUNTS = 9;
+/** The program's ceiling on the referral share of DEEP's fee, bps (MAX_REFERRAL_SHARE_BPS). */
+const MAX_REFERRAL_BPS = 5000n;
+const isReferralFee = (e) => e.name === "ReferralFee";
 /** The instructions whose events can be rebuilt. */
 const REBUILDABLE = new Set(["buy", "sell", "create_token", "graduate"]);
 /**
@@ -562,11 +581,104 @@ function normalise(rebuilt, logged) {
         return { ...rebuilt, rewardModel: undefined };
     return rebuilt;
 }
+/**
+ * The `ReferralFee`s a truncated log lost. The program credits a referral account in one way
+ * only (a trade's share, moved out of the curve account directly), so what the account gained
+ * in this transaction, less its System transfers and the shares the log does show, is exactly
+ * what the lost trades paid it. One lost trade: that amount. Several: the share rate that
+ * gives the total is found, and it must leave no doubt about any single trade. Each amount is
+ * also a direct debit of its curve, so the curve's own balance proof checks it again.
+ */
+async function settleReferrals(pending, logged, tx, frames, mine, kinds, reader, pid) {
+    for (const account of new Set(pending.map((x) => x.account))) {
+        const group = pending.filter((x) => x.account === account);
+        // a claim or a close moves the account's lamports in a way no event of the log's rest shows
+        mine.forEach((f, i) => {
+            if ((kinds[i] === "claim_referral" || kinds[i] === "close_referral") &&
+                f.accounts.includes(account))
+                giveUp("a referral account was claimed in a transaction whose log lost a referral fee");
+        });
+        const bal = lamportBalances(tx, account);
+        // Not one of the transaction's accounts with a balance: nothing was paid to it.
+        if (!bal)
+            continue;
+        const unknown = bal.post - bal.pre - systemNetLamports(frames, account) - (logged.get(account) ?? 0n);
+        if (unknown < 0n)
+            giveUp("a referral account lost lamports no event accounts for");
+        if (unknown === 0n)
+            continue; // not a usable (approved) referral: the trades paid none
+        const acc = await reader.account(account);
+        if (!acc || acc.owner !== pid)
+            return giveUp("a referral account that was paid is not available any more");
+        const referrer = decodeCurveReferral(acc.data).referrer.toBase58();
+        // the program pays nothing when the referrer is the trader itself
+        const paying = group.filter((x) => x.trade.trader !== referrer && x.trade.protocolFee > 0n);
+        const split = (bps) => paying.map((x) => (x.trade.protocolFee * bps) / 10000n);
+        const total = (a) => a.reduce((n, v) => n + v, 0n);
+        let amounts = null;
+        if (paying.length === 1) {
+            if (unknown * 10000n > paying[0].trade.protocolFee * MAX_REFERRAL_BPS)
+                giveUp("a referral account gained more than a trade's largest possible share");
+            amounts = [unknown];
+        }
+        else {
+            for (let bps = 1n; bps <= MAX_REFERRAL_BPS; bps++) {
+                const a = split(bps);
+                if (total(a) !== unknown)
+                    continue;
+                if (amounts && a.some((v, j) => v !== amounts[j]))
+                    giveUp("the referral fees of several lost trades cannot be told apart");
+                amounts = a;
+            }
+        }
+        if (!amounts)
+            return giveUp("a referral account's gain matches no share of the lost trades");
+        paying.forEach((x, j) => {
+            const amount = amounts[j];
+            if (amount === 0n)
+                return;
+            x.ctx.debits += amount;
+            x.slot.event = {
+                name: "ReferralFee",
+                referrer,
+                mint: x.trade.mint,
+                trader: x.trade.trader,
+                isBuy: x.trade.isBuy,
+                protocolFee: x.trade.protocolFee,
+                amount,
+            };
+        });
+    }
+}
+/**
+ * The deep-curve events of a transaction from its event self-CPIs (the upgraded programs),
+ * merged with what the reliable part of the log shows at an index the CPI channel lacks;
+ * `null` when the transaction carries no CPI events of the program (then read the log, or
+ * reconstruct). Synchronous and complete: no chain read, no proof needed, the runtime recorded
+ * every event. `(signature, index)` keeps meaning what it meant for a log-only transaction.
+ */
+export function curveEventsFromInstructions(tx, programId = DEEP_CURVE_PROGRAM_ID) {
+    const cpi = parseEventsFromInstructions(tx, programId);
+    const cpiFees = parseFeeEventsFromInstructions(tx, programId);
+    if (cpi.length === 0 && cpiFees.length === 0)
+        return null;
+    const logs = tx.meta?.logMessages ?? [];
+    const kept = logsBeforeTruncation(logs);
+    const indexed = (events) => events.map((event, index) => ({ index, event }));
+    return {
+        status: "complete",
+        truncated: logsTruncated(logs),
+        source: "cpi",
+        events: mergeIndexed(cpi, parseEventsFromLogs(kept, programId)),
+        feeEvents: mergeIndexed(indexed(cpiFees), indexed(parseFeeEventsFromLogs(kept, programId))).map(({ index, event }) => ({ index, name: event.name, event })),
+    };
+}
 async function readCurve(tx, signature, reader, programId, depth) {
     const logs = tx.meta?.logMessages ?? [];
     const fromLogs = (lines, truncated) => ({
         status: "complete",
         truncated,
+        source: "logs",
         events: parseEventsFromLogs(lines, programId),
         feeEvents: parseFeeEventsFromLogs(lines, programId).map((event, index) => ({
             index,
@@ -574,6 +686,12 @@ async function readCurve(tx, signature, reader, programId, depth) {
             event,
         })),
     });
+    // The upgraded programs record every event in the inner instructions too (cpi-events.ts):
+    // when the transaction carries those, they are the complete record whatever the log lost,
+    // and the log copy only fills a gap. A transaction without them is read as before.
+    const cpi = curveEventsFromInstructions(tx, programId);
+    if (cpi)
+        return cpi;
     if (!logsTruncated(logs))
         return fromLogs(logs, false);
     try {
@@ -581,17 +699,23 @@ async function readCurve(tx, signature, reader, programId, depth) {
             giveUp("too many truncated transactions in a row");
         const pid = programId.toBase58();
         const frames = txFrames(tx);
-        const mine = frames.filter((f) => f.programId === pid);
+        const mine = frames.filter((f) => f.programId === pid && !isEventCpiData(f.data));
         const logged = loggedInvocations(logs, pid);
         align(logged, mine);
         // every invocation finished before the marker: nothing of this program is missing
         if (mine.every((_, i) => logged[i]?.complete))
             return fromLogs(logsBeforeTruncation(logs), true);
         const kinds = mine.map((f) => kindOf(CURVE_KINDS, f));
-        const decoded = mine.map((_, i) => ({
-            d: (logged[i]?.payloads ?? []).flatMap((p) => safeDecode(decodeEvent, p) ?? []),
-            f: (logged[i]?.payloads ?? []).flatMap((p) => safeDecode(decodeFeeEvent, p) ?? []),
-        }));
+        const decoded = mine.map((_, i) => {
+            const all = (logged[i]?.payloads ?? []).flatMap((p) => safeDecode(decodeEvent, p) ?? []);
+            return {
+                /** Every event the log shows of this instruction, in order. */
+                all,
+                /** The same without `ReferralFee`, which a trade emits beside its own events. */
+                d: all.filter((e) => !isReferralFee(e)),
+                f: (logged[i]?.payloads ?? []).flatMap((p) => safeDecode(decodeFeeEvent, p) ?? []),
+            };
+        });
         for (const [i, inv] of logged.entries()) {
             const fixed = FIXED_EVENTS[kinds[i] ?? ""];
             if (fixed && decoded[i].d.length === fixed[0] && decoded[i].f.length === fixed[1])
@@ -645,17 +769,29 @@ async function readCurve(tx, signature, reader, programId, depth) {
                 ? BigInt(blockTime)
                 : giveUp("the node has no block time for this transaction yet");
         const checks = [];
-        const events = [];
+        // In order; a null `event` is the place of a rebuilt trade's ReferralFee, known only once
+        // every trade is rebuilt (`pendingReferrals`), and dropped when the trade paid none.
+        const slots = [];
+        const pendingReferrals = [];
+        /** ReferralFee amounts the log shows, per referral account. */
+        const loggedReferrals = new Map();
         const feeEvents = [];
         for (const [i, frame] of mine.entries()) {
             const kind = kinds[i] ?? "";
             const ctx = ctxs.get(frame.accounts[(CURVE_ACCOUNT_AT[kind] ?? -1) + offsets[i]] ?? "");
             const seen = decoded[i];
+            for (const r of seen.all.filter(isReferralFee)) {
+                const pda = curveReferralPda(new PublicKey(r.referrer), programId).toBase58();
+                loggedReferrals.set(pda, (loggedReferrals.get(pda) ?? 0n) + r.amount);
+                // paid out of the curve account directly: part of its balance proof
+                if (ctx)
+                    ctx.debits += r.amount;
+            }
             if (logged[i]?.complete) {
                 if (ctx)
                     applyLogged(ctx, kind, frame, frames, seen, checks);
-                for (const event of seen.d)
-                    events.push({ index: events.length, event });
+                for (const event of seen.all)
+                    slots.push({ event });
                 for (const event of seen.f)
                     feeEvents.push({ index: feeEvents.length, name: event.name, event });
                 continue;
@@ -686,6 +822,27 @@ async function readCurve(tx, signature, reader, programId, depth) {
                 rebuilt = { d: t.events, f: [] };
                 if (kind === "buy")
                     checks.push("the curve maths reproduces a rebuilt buy's SOL and token transfers");
+                // The trade's ReferralFee comes before its TradeEvent. What the log kept of it stands;
+                // one the log lost is settled below from the referral account's balance change.
+                const trade = t.events[0];
+                const shown = seen.all.filter(isReferralFee);
+                if (shown.length > 1)
+                    giveUp("one trade logged two referral fees");
+                if (shown[0]) {
+                    const r = shown[0];
+                    if (trade.name !== "TradeEvent" ||
+                        r.mint !== ctx.mint ||
+                        r.trader !== trade.trader ||
+                        r.isBuy !== trade.isBuy ||
+                        r.protocolFee !== trade.protocolFee)
+                        giveUp("a logged referral fee is not its trade's");
+                    slots.push({ event: r });
+                }
+                else if (frame.accounts.length > TRADE_ACCOUNTS && trade.name === "TradeEvent") {
+                    const slot = { event: null, reconstructed: true };
+                    slots.push(slot);
+                    pendingReferrals.push({ account: frame.accounts[TRADE_ACCOUNTS], ctx, trade, slot });
+                }
             }
             else if (kind === "create_token") {
                 rebuilt = rebuildCreate(ctx, frame, frames);
@@ -725,9 +882,7 @@ async function readCurve(tx, signature, reader, programId, depth) {
                 const inLog = seen.d[j];
                 if (inLog && !sameEvent(normalise(event, inLog), inLog))
                     giveUp("a logged event differs from its reconstruction");
-                events.push(inLog
-                    ? { index: events.length, event: inLog }
-                    : { index: events.length, event, reconstructed: true });
+                slots.push(inLog ? { event: inLog } : { event, reconstructed: true });
             });
             rebuilt.f.forEach((fe, j) => {
                 const inLog = seen.f[j];
@@ -738,6 +893,17 @@ async function readCurve(tx, signature, reader, programId, depth) {
                     : { index: feeEvents.length, name: fe.name, event: fe.event, reconstructed: true });
             });
         }
+        if (pendingReferrals.length) {
+            await settleReferrals(pendingReferrals, loggedReferrals, tx, frames, mine, kinds, reader, pid);
+            checks.push("a rebuilt referral fee adds up to its referral account's balance change");
+        }
+        const events = slots
+            .flatMap((x) => (x.event ? [x] : []))
+            .map((x, index) => ({
+            index,
+            event: x.event,
+            ...(x.reconstructed ? { reconstructed: true } : {}),
+        }));
         // The balance proofs. Every lamport the curve account gained or lost is either a System
         // transfer (an instruction) or a direct debit an event stands for; every token the vault
         // gained or lost belongs to an event.
@@ -754,6 +920,7 @@ async function readCurve(tx, signature, reader, programId, depth) {
         return {
             status: "reconstructed",
             truncated: true,
+            source: "logs",
             events,
             feeEvents,
             checks: [...new Set(checks)],
@@ -765,6 +932,7 @@ async function readCurve(tx, signature, reader, programId, depth) {
             return {
                 status: "unreadable",
                 truncated: true,
+                source: "logs",
                 events: [],
                 feeEvents: [],
                 reason: e.message,
@@ -796,6 +964,8 @@ const AMM_KINDS = kindTable([
     "initialize_with_permission_v1",
 ]);
 const isSwap = (kind) => kind === "swap_base_input" || kind === "swap_base_output";
+/** A swap's own accounts; a referred swap adds its referral vault and that vault's token account. */
+const SWAP_ACCOUNTS = 13;
 /** Instructions that change a pool's balances but not its accrued, uncollected fees. */
 const FEE_NEUTRAL = new Set(["deposit", "withdraw"]);
 const POOL_CREATED_AT = {
@@ -854,6 +1024,13 @@ function loggedSwap(inv) {
     let out = null;
     let waiting = false;
     for (const p of inv?.payloads ?? []) {
+        // the swap's ReferralFee comes after its transfers (docs/REFERRALS.md)
+        const referral = out && !out.referral ? safeDecode(decodeAmmReferralFee, p) : null;
+        if (out && referral && referralFeeMatch(out.event, out.feesV1, referral)) {
+            out.referral = referral;
+            waiting = false;
+            continue;
+        }
         const ev = safeDecode(decodeAmmSwapEvent, p);
         if (ev) {
             if (out)
@@ -961,9 +1138,23 @@ function rebuildSwap(ctx, kind, frame, frames, accrued) {
         giveUp("the pool maths does not reproduce the transfers of a swap");
     const poolId = new PublicKey(ctx.address);
     const quoteIs0 = isBuy === zeroForOne;
+    // A referred swap sends the referrer's share of DEEP's fee from the pool's QUOTE vault to
+    // the referral vault's token account (the two accounts after the swap's own): a transfer the
+    // instructions show, so the amount is exact. It never accrues to the pool's protocol fees.
+    const quoteVault = (quoteIs0 ? pool.token0Vault : pool.token1Vault).toBase58();
+    const [refVault, refToken] = [A[SWAP_ACCOUNTS], A[SWAP_ACCOUNTS + 1]];
+    const refMoves = refVault && refToken
+        ? moves.filter((m) => m.source === quoteVault && m.destination === refToken)
+        : [];
+    if (refMoves.length > 1)
+        giveUp("a swap paid its referral twice");
+    const referral = refMoves[0] ? { vault: refVault, amount: refMoves[0].amount } : null;
+    if (referral && (referral.amount === 0n || referral.amount > q.protocolFee))
+        giveUp("a swap's referral transfer is not a share of its protocol fee");
     const next = [...accrued];
-    next[quoteIs0 ? 0 : 1] += q.protocolFee + q.rewardFee;
+    next[quoteIs0 ? 0 : 1] += q.protocolFee + q.rewardFee - (referral?.amount ?? 0n);
     return {
+        referral,
         event: {
             poolId,
             inputVaultBefore: reserveIn,
@@ -1027,14 +1218,41 @@ async function loadPool(address, tx, frames, reader, pid) {
         broken: false,
     };
 }
+/**
+ * The DeepSwap swaps of a transaction from its event self-CPIs (the upgraded programs), with
+ * `source`, `feesV1` and `referral` paired as the log parser pairs them, merged with any swap
+ * the reliable part of the log shows for an invocation the CPI channel lacks; `null` when the
+ * transaction carries no CPI events of the program. Synchronous and complete.
+ */
+export function ammSwapsFromInstructions(tx, programId = DEEP_AMM_PROGRAM_ID) {
+    const cpi = parseAmmSwapEventsFromInstructions(tx, programId);
+    if (cpi.length === 0)
+        return null;
+    const logs = tx.meta?.logMessages ?? [];
+    return {
+        status: "complete",
+        truncated: logsTruncated(logs),
+        source: "cpi",
+        swaps: mergeAmmSwaps(cpi, parseAmmSwapEventsWithSource(logsBeforeTruncation(logs), programId)),
+    };
+}
 async function readAmm(tx, signature, reader, programId, depth, withFrames) {
     const logs = tx.meta?.logMessages ?? [];
     const truncated = logsTruncated(logs);
     const none = { frames: [], mine: [], items: [] };
+    // The upgraded programs record every event in the inner instructions too (cpi-events.ts):
+    // the complete record whatever the log lost. (A history read, `withFrames`, keeps the
+    // frame-based path, which pairs each swap with its instruction for the fee accounting.)
+    if (!withFrames) {
+        const cpi = ammSwapsFromInstructions(tx, programId);
+        if (cpi)
+            return { ...cpi, ...none };
+    }
     if (!truncated && !withFrames)
         return {
             status: "complete",
             truncated,
+            source: "logs",
             swaps: parseAmmSwapEventsWithSource(logs, programId),
             ...none,
         };
@@ -1043,7 +1261,7 @@ async function readAmm(tx, signature, reader, programId, depth, withFrames) {
             giveUp("too many truncated transactions in a row");
         const pid = programId.toBase58();
         const frames = txFrames(tx);
-        const mine = frames.filter((f) => f.programId === pid);
+        const mine = frames.filter((f) => f.programId === pid && !isEventCpiData(f.data));
         const logged = loggedInvocations(logs, pid);
         align(logged, mine);
         const kinds = mine.map((f) => kindOf(AMM_KINDS, f));
@@ -1060,6 +1278,7 @@ async function readAmm(tx, signature, reader, programId, depth, withFrames) {
             return {
                 status: "complete",
                 truncated,
+                source: "logs",
                 swaps: parseAmmSwapEventsWithSource(logsBeforeTruncation(logs), programId),
                 ...none,
             };
@@ -1116,11 +1335,30 @@ async function readAmm(tx, signature, reader, programId, depth, withFrames) {
                 giveUp("a logged swap differs from its reconstruction");
             checks.push("the pool maths reproduces a rebuilt swap's two token transfers");
             checks.push("the pool vaults' token transfers add up to their balance change");
+            let referral;
+            if (r.referral) {
+                const acc = await reader.account(r.referral.vault);
+                if (!acc || acc.owner !== pid)
+                    return giveUp("a referral vault that was paid is not available any more");
+                referral = {
+                    poolId: r.event.poolId,
+                    referrer: decodeAmmReferralVault(acc.data).referrer,
+                    trader: new PublicKey(frame.accounts[0]),
+                    quoteMint: r.feesV1.quoteMint,
+                    isBuy: r.feesV1.isBuy,
+                    protocolFee: r.feesV1.protocolFee,
+                    amount: r.referral.amount,
+                };
+                checks.push("a rebuilt referral fee is the transfer the swap made to its referral vault");
+            }
+            if (seen?.referral && (!referral || !sameEvent(seen.referral, referral)))
+                giveUp("a logged referral fee differs from its reconstruction");
             items.push({
                 frame,
                 swap: {
                     event: seen?.event ?? r.event,
                     feesV1: seen?.feesV1 ?? r.feesV1,
+                    ...(referral ? { referral } : {}),
                     source: source(frame),
                     reconstructed: true,
                 },
@@ -1130,6 +1368,7 @@ async function readAmm(tx, signature, reader, programId, depth, withFrames) {
         return {
             status: rebuilt ? "reconstructed" : "complete",
             truncated,
+            source: "logs",
             swaps: items.map((x) => x.swap),
             ...(rebuilt ? { checks: [...new Set(checks)] } : {}),
             frames,
@@ -1139,7 +1378,14 @@ async function readAmm(tx, signature, reader, programId, depth, withFrames) {
     }
     catch (e) {
         if (e instanceof Unreadable || e instanceof CurveMathError)
-            return { status: "unreadable", truncated, swaps: [], reason: e.message, ...none };
+            return {
+                status: "unreadable",
+                truncated,
+                source: "logs",
+                swaps: [],
+                reason: e.message,
+                ...none,
+            };
         throw e;
     }
 }
@@ -1153,10 +1399,11 @@ async function readAmm(tx, signature, reader, programId, depth, withFrames) {
  * truncated transaction that lost the swap of any other pool is `unreadable`.
  */
 export async function readAmmTransaction(tx, signature, reader, programId = DEEP_AMM_PROGRAM_ID) {
-    const { status, truncated, swaps, reason, checks } = await readAmm(tx, signature, reader, programId, 0, false);
+    const { status, truncated, source, swaps, reason, checks } = await readAmm(tx, signature, reader, programId, 0, false);
     return {
         status,
         truncated,
+        ...(source ? { source } : {}),
         swaps,
         ...(reason !== undefined ? { reason } : {}),
         ...(checks ? { checks } : {}),

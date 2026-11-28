@@ -11,9 +11,11 @@ import { ASSOCIATED_TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync, NATIVE_MINT
 import { PublicKey, TransactionInstruction } from "@solana/web3.js";
 import { deepSwapPoolRates, quoteDeepSwapExactIn as quoteV1ExactIn, quoteDeepSwapExactOut as quoteV1ExactOut, } from "@deepliquidity/curve-math";
 import { discriminator } from "./constants.js";
+import { eventCpiMetas } from "./event-cpi-accounts.js";
+import { ammReferralMetas } from "./referral.js";
 export const CPMM_PROGRAM_ID = {
-    devnet: new PublicKey("DRaycpLY18LhpbydsBWbVJtxpNv9oXPgjRSfpF2bWpYb"),
-    mainnet: new PublicKey("CPMMoo8L3F4NbTegBCKVNunggL7H1ZpdTHKxQB5qKP1C"),
+    devnet: /* @__PURE__ */ new PublicKey("DRaycpLY18LhpbydsBWbVJtxpNv9oXPgjRSfpF2bWpYb"),
+    mainnet: /* @__PURE__ */ new PublicKey("CPMMoo8L3F4NbTegBCKVNunggL7H1ZpdTHKxQB5qKP1C"),
 };
 /**
  * DeepSwap's own CPMM (programs/deep-amm, a fork of raydium-cp-swap): same layouts,
@@ -28,8 +30,8 @@ export const DEEP_AMM_PROGRAM_ID = new PublicKey("HCrCy6bzHhZ1b6bXwQAucEFkKXyzYM
  * goes through the splitter (builder 10%). Builds before V1 used the fee owner's WSOL ATA.
  */
 export const DEEP_AMM_CREATE_POOL_FEE_RECEIVER = {
-    devnet: new PublicKey("EcnANJ5kYr7a8LpiH4ETkSGD3r7SDdicUn9ttf5MWCir"),
-    mainnet: new PublicKey("EcnANJ5kYr7a8LpiH4ETkSGD3r7SDdicUn9ttf5MWCir"),
+    devnet: /* @__PURE__ */ new PublicKey("EcnANJ5kYr7a8LpiH4ETkSGD3r7SDdicUn9ttf5MWCir"),
+    mainnet: /* @__PURE__ */ new PublicKey("EcnANJ5kYr7a8LpiH4ETkSGD3r7SDdicUn9ttf5MWCir"),
 };
 export const CPMM_FEE_DENOMINATOR = 1000000n;
 const enc = new TextEncoder();
@@ -85,6 +87,7 @@ export const CPMM_AMM_CONFIG_V1_OFFSETS = {
     sellLpFeeRate: 148,
     sellProtocolFeeRate: 156,
     maxRewardRate: 164,
+    referralShareBps: 172,
 };
 function reader(data) {
     const v = new DataView(data.buffer, data.byteOffset, data.byteLength);
@@ -190,6 +193,7 @@ export function decodeCpmmAmmConfig(data) {
         sellLpFeeRate: v1Rate(O.sellLpFeeRate),
         sellProtocolFeeRate: v1Rate(O.sellProtocolFeeRate),
         maxRewardRate: v1Rate(O.maxRewardRate),
+        referralShareBps: data.length >= O.referralShareBps + 8 ? v.getBigUint64(O.referralShareBps, true) : 0n,
     };
 }
 /** Tradable reserves = vault balance minus accrued, unclaimed fees. */
@@ -548,6 +552,9 @@ function swapIx(a, name, arg0, arg1) {
             { pubkey: inMint, isSigner: false, isWritable: false },
             { pubkey: outMint, isSigner: false, isWritable: false },
             { pubkey: p.observationKey, isSigner: false, isWritable: true },
+            // the event-CPI accounts come before the remaining accounts (referral, hooks)
+            ...eventCpiMetas(a.programId),
+            ...(a.referrer ? ammReferralMetas(a.referrer, a.referralQuoteMint, a.programId) : []),
             ...(a.hookAccounts ?? []),
         ],
         data,

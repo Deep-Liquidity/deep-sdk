@@ -29,10 +29,10 @@ import {
   NATIVE_MINT,
 } from "@deepliquidity/sdk";
 import { Buffer } from "buffer";
-import { args, devnet, sol } from "./_shared.js";
+import { args, connect, sol } from "./_shared.js";
 
 const a = args({ mint: { type: "string" } });
-const conn = await devnet(a.rpc);
+const conn = await connect(a.rpc);
 
 const cfg = decodeConfig((await conn.getAccountInfo(configPda()))!.data);
 console.log("deep-curve Config", configPda().toBase58());
@@ -60,7 +60,7 @@ else {
   });
   const curves = all.map((x) => decodeBondingCurve(x.account.data));
   console.log(
-    `\n${curves.length} curves on devnet: ${curves.filter((c) => !c.state.complete).length} bonding, ` +
+    `\n${curves.length} curves on chain: ${curves.filter((c) => !c.state.complete).length} bonding, ` +
       `${curves.filter((c) => c.state.complete && !c.graduated).length} complete (awaiting graduation), ` +
       `${curves.filter((c) => c.graduated).length} graduated`,
   );

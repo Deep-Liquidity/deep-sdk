@@ -64,7 +64,11 @@ export const DEEP_AMM_ERR_INVALID_QUOTE_SIDE = 6022;
  * and 1..=50_000 otherwise; also a config `max_reward_rate` above 50_000.
  */
 export const DEEP_AMM_ERR_INVALID_REWARD_RATE = 6023;
-/** deep-amm ErrorCode::HolderRewardsNeedSolQuote (6024): `initialize_v1` opens a Holder pool only with a WSOL quote. */
+/**
+ * deep-amm ErrorCode::HolderRewardsNeedSolQuote (6024): `initialize_v1` refused a Holder pool
+ * quoted in a token other than WSOL because the (token, quote) deep-rewards distributor was
+ * not passed or does not exist (multi-quote curves; before them, any non-WSOL quote).
+ */
 export const DEEP_AMM_ERR_HOLDER_REWARDS_NEED_SOL_QUOTE = 6024;
 /** deep-amm ErrorCode::RewardRateAboveMax (6025): `initialize_v1` with a rate above the config's current `max_reward_rate`. */
 export const DEEP_AMM_ERR_REWARD_RATE_ABOVE_MAX = 6025;

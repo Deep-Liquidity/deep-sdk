@@ -25,7 +25,9 @@ export interface ConfigParamsData {
     sellProtocolFeeBps: number;
     /** v3: the maximum reward rate a creator may choose for a new launch, bps, at most 500 (0 when read from v1/v2 params). */
     maxRewardBps: number;
-    /** v3: reserved, unused (0 when read from v1/v2 params). */
+    /** v3: the referrer's share of DEEP's protocol fee, bps (0 when read from v1/v2 params). */
+    referralShareBps?: number;
+    /** @deprecated Old name of `referralShareBps` (same value). */
     reservedBps: number;
 }
 /** v1: 32+32 + 3·2 + 4·8 + 1 + 32 + 4 */

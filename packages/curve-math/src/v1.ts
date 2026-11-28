@@ -157,8 +157,16 @@ export interface FeeSchedule {
    * most MAX_REWARD_BPS). Never a token's rate by itself: the creator chooses one up to it.
    */
   maxRewardBps: bigint;
-  /** `Config.reserved_bps`: stored, read by no instruction. */
-  reservedBps: bigint;
+  /**
+   * `Config.referral_share_bps` (the former reserved field): the referrer's share of DEEP's
+   * protocol fee, at most MAX_REFERRAL_SHARE_BPS. Not a trader fee, so outside the 10% cap.
+   */
+  referralShareBps: bigint;
+  /**
+   * Mirrors the fifth argument of deep-curve `math::validate_fee_schedule` (a reward rate
+   * counted in the cap). The Config passes 0; only the cross-language fixtures set it.
+   */
+  holderRewardBps?: bigint;
 }
 
 /**
@@ -168,11 +176,13 @@ export interface FeeSchedule {
  * check of the Config, see `validateMaxRewardBps`.)
  */
 export function validateFeeSchedule(s: FeeSchedule): void {
-  const rewards = [s.creatorFeeBps, s.maxRewardBps, s.reservedBps];
+  const rewards = [s.creatorFeeBps, s.maxRewardBps, s.holderRewardBps ?? 0n];
   const reward = rewards.reduce((a, b) => (b > a ? b : a));
   for (const protocol of [s.buyProtocolFeeBps, s.sellProtocolFeeBps])
     validateFees({ protocolFeeBps: protocol, creatorFeeBps: reward });
   if (rewards.some((r) => r < 0n)) throw new CurveMathError("InvalidFee", "negative reward rate");
+  if (s.referralShareBps < 0n || s.referralShareBps > MAX_REFERRAL_SHARE_BPS)
+    throw new CurveMathError("InvalidFee", "referral share above the 50% ceiling");
 }
 
 /** `Config.max_reward_bps` must be within the hard ceiling (InvalidRewardRate on chain). */
@@ -204,6 +214,34 @@ export function snapshotFees(
   validateFeesV1(f);
   return f;
 }
+
+/**
+ * Hard ceiling of the referral share: the part of DEEP's OWN protocol fee a trade's referrer
+ * receives (50%). Mirrors deep-curve `math::MAX_REFERRAL_SHARE_BPS`.
+ */
+export const MAX_REFERRAL_SHARE_BPS = 5_000n;
+/** The owner's referral share (2026-10-12): 20% of DEEP's protocol fee. */
+export const DEFAULT_REFERRAL_SHARE_BPS = 2_000n;
+
+export interface ReferralSplit {
+  /** To the referrer: `protocolFee × share / 10_000`, rounded DOWN. */
+  referral: bigint;
+  /** What stays DEEP's (the rounding remainder included). */
+  protocol: bigint;
+}
+
+/**
+ * Splits DEEP's protocol fee of one trade with its referrer (deep-curve `math::referral_split`).
+ * The trader pays the same either way; `referral + protocol === protocolFee`.
+ */
+export function referralSplit(protocolFee: bigint, shareBps: bigint): ReferralSplit {
+  if (shareBps < 0n || shareBps > MAX_REFERRAL_SHARE_BPS)
+    throw new CurveMathError("InvalidFee", "referral share above the 50% ceiling");
+  if (protocolFee < 0n || protocolFee > U64_MAX_REF) throw new CurveMathError("Overflow");
+  const referral = (protocolFee * shareBps) / 10_000n;
+  return { referral, protocol: protocolFee - referral };
+}
+const U64_MAX_REF = (1n << 64n) - 1n;
 
 /** Routes the reward part of a fee (`FeeSplit.creator`) by reward model. */
 export function routeFees(rewardModel: RewardModel, fees: FeeSplit): FeeRouting {

@@ -1,6 +1,6 @@
 /**
  * Add and remove DeepSwap liquidity: `deposit` (amounts rounded UP) and `withdraw` (rounded
- * DOWN), with the program's LP math, SIMULATED on devnet in one transaction. Nothing is signed
+ * DOWN), with the program's LP math, SIMULATED on mainnet in one transaction. Nothing is signed
  * or sent.
  *
  *   pnpm --filter @deep/sdk exec tsx examples/deepswap-liquidity.ts [--mint <graduated mint> | --pool <pool>] \
@@ -39,10 +39,10 @@ import {
   NATIVE_MINT,
   quoteCpmmSwapBaseInput,
 } from "@deepliquidity/sdk";
-import { args, devnet, fundedKey, simulate } from "./_shared.js";
+import { args, connect, fundedKey, simulate } from "./_shared.js";
 
 const a = args({ mint: { type: "string" }, pool: { type: "string" } });
-const conn = await devnet(a.rpc);
+const conn = await connect(a.rpc);
 
 let poolId: PublicKey;
 if (a.pool) poolId = new PublicKey(a.pool);
@@ -55,7 +55,7 @@ else {
     const s = decodeCpmmPoolState(p.account.data);
     return s.token0Mint.equals(NATIVE_MINT) || s.token1Mint.equals(NATIVE_MINT);
   });
-  if (!sol) throw new Error("no SOL pool on devnet: pass --pool");
+  if (!sol) throw new Error("no SOL pool found: pass --pool");
   poolId = sol.pubkey;
 }
 const info = await conn.getAccountInfo(poolId);

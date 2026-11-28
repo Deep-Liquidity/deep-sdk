@@ -21,10 +21,12 @@ import {
   type DeepSwapRates,
 } from "@deepliquidity/curve-math";
 import { discriminator } from "./constants.js";
+import { eventCpiMetas, type CpiEventsOption } from "./event-cpi-accounts.js";
+import { ammReferralMetas } from "./referral.js";
 
 export const CPMM_PROGRAM_ID = {
-  devnet: new PublicKey("DRaycpLY18LhpbydsBWbVJtxpNv9oXPgjRSfpF2bWpYb"),
-  mainnet: new PublicKey("CPMMoo8L3F4NbTegBCKVNunggL7H1ZpdTHKxQB5qKP1C"),
+  devnet: /* @__PURE__ */ new PublicKey("DRaycpLY18LhpbydsBWbVJtxpNv9oXPgjRSfpF2bWpYb"),
+  mainnet: /* @__PURE__ */ new PublicKey("CPMMoo8L3F4NbTegBCKVNunggL7H1ZpdTHKxQB5qKP1C"),
 } as const;
 
 /**
@@ -44,8 +46,8 @@ export const DEEP_AMM_CREATE_POOL_FEE_RECEIVER: {
   devnet: PublicKey | null;
   mainnet: PublicKey | null;
 } = {
-  devnet: new PublicKey("EcnANJ5kYr7a8LpiH4ETkSGD3r7SDdicUn9ttf5MWCir"),
-  mainnet: new PublicKey("EcnANJ5kYr7a8LpiH4ETkSGD3r7SDdicUn9ttf5MWCir"),
+  devnet: /* @__PURE__ */ new PublicKey("EcnANJ5kYr7a8LpiH4ETkSGD3r7SDdicUn9ttf5MWCir"),
+  mainnet: /* @__PURE__ */ new PublicKey("EcnANJ5kYr7a8LpiH4ETkSGD3r7SDdicUn9ttf5MWCir"),
 };
 
 export const CPMM_FEE_DENOMINATOR = 1_000_000n;
@@ -173,6 +175,7 @@ export const CPMM_AMM_CONFIG_V1_OFFSETS = {
   sellLpFeeRate: 148,
   sellProtocolFeeRate: 156,
   maxRewardRate: 164,
+  referralShareBps: 172,
 } as const;
 
 function reader(data: Uint8Array) {
@@ -288,6 +291,11 @@ export interface CpmmAmmConfig {
    * (`CpmmPoolState.rewardRate`), and existing pools keep theirs. 0 on a legacy config.
    */
   maxRewardRate: bigint;
+  /**
+   * DEEP (docs/REFERRALS.md): the referrer's share of DEEP's protocol fee on a V1 swap that
+   * names a referral vault, bps of DEEP's fee (at most 5000). 0 on configs written before.
+   */
+  referralShareBps?: bigint;
 }
 
 export function decodeCpmmAmmConfig(data: Uint8Array): CpmmAmmConfig {
@@ -317,6 +325,8 @@ export function decodeCpmmAmmConfig(data: Uint8Array): CpmmAmmConfig {
     sellLpFeeRate: v1Rate(O.sellLpFeeRate),
     sellProtocolFeeRate: v1Rate(O.sellProtocolFeeRate),
     maxRewardRate: v1Rate(O.maxRewardRate),
+    referralShareBps:
+      data.length >= O.referralShareBps + 8 ? v.getBigUint64(O.referralShareBps, true) : 0n,
   };
 }
 
@@ -788,7 +798,7 @@ export function quoteDeepSwapExactOut(a: DeepSwapPoolQuoteArgs): DeepSwapPoolQuo
 
 // ───────────── instructions ─────────────
 
-export interface CpmmSwapArgs {
+export interface CpmmSwapArgs extends CpiEventsOption {
   programId: PublicKey;
   payer: PublicKey;
   poolId: PublicKey;
@@ -804,6 +814,14 @@ export interface CpmmSwapArgs {
    * (`resolveTransferHookAccounts`), appended last. Omit for mints without a hook.
    */
   hookAccounts?: AccountMeta[];
+  /**
+   * DeepSwap V1 referral: the partner's key and the pool's quote mint (default SOL). Its three
+   * referral accounts (`ammReferralMetas`) go before any hook accounts; on chain it receives
+   * `AmmConfig.referral_share_bps` of DEEP's protocol fee while its deep-curve referral is
+   * approved. The trader pays the same.
+   */
+  referrer?: PublicKey;
+  referralQuoteMint?: PublicKey;
 }
 
 type CpmmSwapAccounts = Omit<CpmmSwapArgs, "amountIn" | "minimumAmountOut">;
@@ -876,6 +894,9 @@ function swapIx(
       { pubkey: inMint, isSigner: false, isWritable: false },
       { pubkey: outMint, isSigner: false, isWritable: false },
       { pubkey: p.observationKey, isSigner: false, isWritable: true },
+      // the event-CPI accounts come before the remaining accounts (referral, hooks)
+      ...eventCpiMetas(a.programId),
+      ...(a.referrer ? ammReferralMetas(a.referrer, a.referralQuoteMint, a.programId) : []),
       ...(a.hookAccounts ?? []),
     ],
     data,

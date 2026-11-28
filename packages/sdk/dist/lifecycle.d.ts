@@ -7,6 +7,7 @@
  */
 import { Buffer } from "buffer";
 import { PublicKey, TransactionInstruction } from "@solana/web3.js";
+import { type CpiEventsOption } from "./event-cpi-accounts.js";
 /** Raydium cp-swap's devnet create-pool fee receiver (legacy; graduation now targets deep-amm). */
 export declare const CPMM_CREATE_POOL_FEE_RECEIVER_DEVNET: PublicKey;
 /** Compute units to request for `graduate` (see docs/PROGRAMS.md for the LiteSVM measurement). */
@@ -26,14 +27,33 @@ export declare function graduationPayerPda(programId?: PublicKey): PublicKey;
  * programs/deep-curve tests).
  */
 export declare const DEEP_GRADUATION_PAYER: PublicKey;
+/**
+ * deep-amm `deep_keys::create_pool_fee_waived` (multi-quote curves, docs/MULTI_QUOTE.md 4):
+ * `initialize_with_permission[_v1]` charges no create-pool fee when the payer is
+ * `DEEP_GRADUATION_PAYER` and neither mint is WSOL (the graduation of a token-quoted curve).
+ * A SOL graduation and every other pool creation pay `deepAmmCreatePoolFeeCharged(config)`.
+ */
+export declare function deepAmmCreatePoolFeeWaived(payer: PublicKey, mintA: PublicKey, mintB: PublicKey): boolean;
 /** The deep-curve-owned PDA used as the Raydium pool_state (un-griefable). */
 export declare function graduationPoolPda(mint: PublicKey, programId?: PublicKey): PublicKey;
 /**
- * True only for the pool deep-curve created when `token` graduated. Anyone can open
- * other pools for the same pair (any price, any AmmConfig), so UIs must not treat those
- * as the token's DEEP market. Pure: needs only the pool address and its two mints.
+ * True only for the pool deep-curve created when a token graduated: a pair of the token and
+ * an approved quote (`quotes`, default every approved quote mint: SOL, DEEP, USDC, USDT)
+ * whose address is the token's graduation PDA. Anyone can open other pools for the same pair
+ * (any price, any AmmConfig), so UIs must not treat those as the token's DEEP market. Pure:
+ * needs only the pool address and its two mints. A pair of two approved quotes (the DEEP
+ * token's own DEEP/SOL pool) is checked both ways; the PDA includes the token's mint, so only
+ * the real token side can match.
  */
-export declare function isGraduationPool(poolId: PublicKey, mint0: PublicKey, mint1: PublicKey, programId?: PublicKey): boolean;
+export declare function isGraduationPool(poolId: PublicKey, mint0: PublicKey, mint1: PublicKey, programId?: PublicKey, quotes?: readonly PublicKey[]): boolean;
+/**
+ * The graduated token and its quote when `poolId` is a graduation pool (see
+ * `isGraduationPool`), otherwise null.
+ */
+export declare function graduationPoolToken(poolId: PublicKey, mint0: PublicKey, mint1: PublicKey, programId?: PublicKey, quotes?: readonly PublicKey[]): {
+    token: PublicKey;
+    quote: PublicKey;
+} | null;
 /** Holds the single queued (timelocked) config change. */
 export declare function pendingConfigPda(programId?: PublicKey): PublicKey;
 export declare function programDataPda(programId?: PublicKey): PublicKey;
@@ -70,7 +90,12 @@ export interface ConfigParamsArgs {
      * rate their creator chose.
      */
     maxRewardBps?: number;
-    /** v3: reserved (stored, read by no instruction). Defaults to 0. */
+    /**
+     * `Config.referral_share_bps` (the field keeps its old SDK name here, so existing callers
+     * compile): the referrer's share of DEEP's protocol fee, bps, at most 5000 (50%), not a
+     * trader fee. Defaults to 2000 (20%, the owner's rate, 2026-10-12). A caller that re-queues
+     * the current config should pass the decoded `referralShareBps` through.
+     */
     reservedBps?: number;
 }
 /** Every `ConfigParamsArgs` field of a decoded Config or queued params, new fields included. */
@@ -91,7 +116,10 @@ export declare function configParamsOf(c: {
     sellProtocolFeeBps: number;
     maxRewardBps: number;
     reservedBps: number;
+    referralShareBps?: number;
 }): Required<ConfigParamsArgs>;
+/** The owner's referral share (2026-10-12), bps; mirrors curve-math DEFAULT_REFERRAL_SHARE_BPS. */
+export declare const DEFAULT_REFERRAL_SHARE_BPS_U16 = 2000;
 /** Program-side bound (MAX_TIMELOCK_SECONDS) and the recommended mainnet value. */
 export declare const MAX_TIMELOCK_SECONDS: number;
 export declare const RECOMMENDED_MAINNET_TIMELOCK_SECONDS: number;
@@ -102,14 +130,20 @@ export declare function initializeConfigIx(admin: PublicKey, params: ConfigParam
  * Timelocked config change, step 1 (admin only). Takes effect after
  * Config.timelock_seconds via `applyConfigUpdateIx`; only one change can be queued.
  */
-export declare function queueConfigUpdateIx(admin: PublicKey, params: ConfigParamsArgs, programId?: PublicKey): TransactionInstruction;
+export declare function queueConfigUpdateIx(admin: PublicKey, params: ConfigParamsArgs, programId?: PublicKey, 
+/** @deprecated Ignored: the event-CPI accounts are always included. */
+_cpiEvents?: boolean): TransactionInstruction;
 /**
  * Timelocked config change, step 2. Permissionless (no signer in the account list):
  * any fee payer can execute once the queued change's eta has passed.
  */
-export declare function applyConfigUpdateIx(programId?: PublicKey): TransactionInstruction;
+export declare function applyConfigUpdateIx(programId?: PublicKey, 
+/** @deprecated Ignored: the event-CPI accounts are always included. */
+_cpiEvents?: boolean): TransactionInstruction;
 /** Admin veto for the queued change. */
-export declare function cancelConfigUpdateIx(admin: PublicKey, programId?: PublicKey): TransactionInstruction;
+export declare function cancelConfigUpdateIx(admin: PublicKey, programId?: PublicKey, 
+/** @deprecated Ignored: the event-CPI accounts are always included. */
+_cpiEvents?: boolean): TransactionInstruction;
 /**
  * PERMISSIONLESS: moves a curve's accrued protocol fees (trade + launch) to the DEEP fee vault
  * (DEEP V1), where `distribute` pays the builder 10% and the destinations 90%. Any fee payer may
@@ -119,7 +153,9 @@ export declare function cancelConfigUpdateIx(admin: PublicKey, programId?: Publi
  * Breaking change (V1): the second argument is the program id again; the builder account of
  * the 5/70 build is gone.
  */
-export declare function sweepProtocolFeesIx(mint: PublicKey, programId?: PublicKey): TransactionInstruction;
+export declare function sweepProtocolFeesIx(mint: PublicKey, programId?: PublicKey, 
+/** @deprecated Ignored: the event-CPI accounts are always included. */
+_cpiEvents?: boolean): TransactionInstruction;
 /**
  * PERMISSIONLESS: moves a Holder token's accrued curve reward fees
  * (`BondingCurve.holder_fees_unclaimed`) to its holder vault, the deep-rewards PDA
@@ -129,7 +165,9 @@ export declare function sweepProtocolFeesIx(mint: PublicKey, programId?: PublicK
  * rent minimum: run deep-rewards `init_distributor` for the mint first (it funds the reserve),
  * or wait until the accrued amount alone covers it. The fees stay on the curve until then.
  */
-export declare function sweepHolderFeesIx(mint: PublicKey, programId?: PublicKey, rewardsProgramId?: PublicKey): TransactionInstruction;
+export declare function sweepHolderFeesIx(mint: PublicKey, programId?: PublicKey, rewardsProgramId?: PublicKey, 
+/** @deprecated Ignored: the event-CPI accounts are always included. */
+_cpiEvents?: boolean): TransactionInstruction;
 /**
  * PERMISSIONLESS, idempotent: grows a v1 / v2 Config (+ PendingConfig) to v3. Payer funds rent.
  * The new sell rate is set to the account's own protocol rate, the reward rates to 0.
@@ -142,15 +180,23 @@ export declare function migrateConfigIx(payer: PublicKey, programId?: PublicKey)
  */
 export declare function migrateCurveIx(payer: PublicKey, mint: PublicKey, programId?: PublicKey): TransactionInstruction;
 /** Two-step admin transfer, step 1 (current admin). Immediate; not timelocked. */
-export declare function proposeAdminIx(admin: PublicKey, newAdmin: PublicKey, programId?: PublicKey): TransactionInstruction;
+export declare function proposeAdminIx(admin: PublicKey, newAdmin: PublicKey, programId?: PublicKey, 
+/** @deprecated Ignored: the event-CPI accounts are always included. */
+_cpiEvents?: boolean): TransactionInstruction;
 /**
  * Two-step admin transfer, step 2: must be signed by Config.pending_admin. For a
  * Squads vault this instruction goes into a multisig proposal (the vault signs on
  * execution), it cannot be sent directly.
  */
-export declare function acceptAdminIx(pendingAdmin: PublicKey, programId?: PublicKey): TransactionInstruction;
-export declare function withdrawProtocolFeesIx(admin: PublicKey, feeRecipient: PublicKey, amount: bigint, programId?: PublicKey): TransactionInstruction;
-export declare function claimCreatorFeesIx(creator: PublicKey, mint: PublicKey, programId?: PublicKey): TransactionInstruction;
+export declare function acceptAdminIx(pendingAdmin: PublicKey, programId?: PublicKey, 
+/** @deprecated Ignored: the event-CPI accounts are always included. */
+_cpiEvents?: boolean): TransactionInstruction;
+export declare function withdrawProtocolFeesIx(admin: PublicKey, feeRecipient: PublicKey, amount: bigint, programId?: PublicKey, 
+/** @deprecated Ignored: the event-CPI accounts are always included. */
+_cpiEvents?: boolean): TransactionInstruction;
+export declare function claimCreatorFeesIx(creator: PublicKey, mint: PublicKey, programId?: PublicKey, 
+/** @deprecated Ignored: the event-CPI accounts are always included. */
+_cpiEvents?: boolean): TransactionInstruction;
 export interface GraduationAccounts {
     /** `graduationPayerPda`: pays for the pool, never the pool's recorded creator. */
     poolCreator: PublicKey;
@@ -185,7 +231,7 @@ export declare function rewardRecipientAddress(a: {
     rewardModel: number;
     rewardsProgramId?: PublicKey;
 }): PublicKey;
-export interface GraduateArgs {
+export interface GraduateArgs extends CpiEventsOption {
     /**
      * @deprecated Ignored. `graduate` is PERMISSIONLESS and has no signer account: any wallet
      * can send it and pays only the network fee. `Config.migrationAuthority` is read by no

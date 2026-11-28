@@ -1,6 +1,7 @@
 import { ASSOCIATED_TOKEN_PROGRAM_ID, NATIVE_MINT, TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import { type AccountMeta, PublicKey, TransactionInstruction } from "@solana/web3.js";
 import { type DeepSwapRates } from "@deepliquidity/curve-math";
+import { type CpiEventsOption } from "./event-cpi-accounts.js";
 export declare const CPMM_PROGRAM_ID: {
     readonly devnet: PublicKey;
     readonly mainnet: PublicKey;
@@ -111,6 +112,7 @@ export declare const CPMM_AMM_CONFIG_V1_OFFSETS: {
     readonly sellLpFeeRate: 148;
     readonly sellProtocolFeeRate: 156;
     readonly maxRewardRate: 164;
+    readonly referralShareBps: 172;
 };
 export declare function decodeCpmmPoolState(data: Uint8Array): CpmmPoolState;
 export interface CpmmAmmConfig {
@@ -149,6 +151,11 @@ export interface CpmmAmmConfig {
      * (`CpmmPoolState.rewardRate`), and existing pools keep theirs. 0 on a legacy config.
      */
     maxRewardRate: bigint;
+    /**
+     * DEEP (docs/REFERRALS.md): the referrer's share of DEEP's protocol fee on a V1 swap that
+     * names a referral vault, bps of DEEP's fee (at most 5000). 0 on configs written before.
+     */
+    referralShareBps?: bigint;
 }
 export declare function decodeCpmmAmmConfig(data: Uint8Array): CpmmAmmConfig;
 /** Tradable reserves = vault balance minus accrued, unclaimed fees. */
@@ -332,7 +339,7 @@ export declare function quoteDeepSwapExactIn(a: DeepSwapPoolQuoteArgs): DeepSwap
  * the pool must hold the GROSS amount: asking for more than it can pay throws.
  */
 export declare function quoteDeepSwapExactOut(a: DeepSwapPoolQuoteArgs): DeepSwapPoolQuote;
-export interface CpmmSwapArgs {
+export interface CpmmSwapArgs extends CpiEventsOption {
     programId: PublicKey;
     payer: PublicKey;
     poolId: PublicKey;
@@ -348,6 +355,14 @@ export interface CpmmSwapArgs {
      * (`resolveTransferHookAccounts`), appended last. Omit for mints without a hook.
      */
     hookAccounts?: AccountMeta[];
+    /**
+     * DeepSwap V1 referral: the partner's key and the pool's quote mint (default SOL). Its three
+     * referral accounts (`ammReferralMetas`) go before any hook accounts; on chain it receives
+     * `AmmConfig.referral_share_bps` of DEEP's protocol fee while its deep-curve referral is
+     * approved. The trader pays the same.
+     */
+    referrer?: PublicKey;
+    referralQuoteMint?: PublicKey;
 }
 type CpmmSwapAccounts = Omit<CpmmSwapArgs, "amountIn" | "minimumAmountOut">;
 export interface CpmmSwapOutputArgs extends CpmmSwapAccounts {

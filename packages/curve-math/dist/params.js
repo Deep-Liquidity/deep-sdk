@@ -18,6 +18,17 @@ export const DEFAULT_LAUNCH_PARAMS = {
     fees: { protocolFeeBps: 70n, creatorFeeBps: 30n },
     migrationFeeBps: 100n,
 };
+/**
+ * Multi-quote curves (docs/MULTI_QUOTE.md): the curve math is unit-agnostic. A curve quoted in
+ * a token (DEEP, USDC, ...) uses the same token-side parameters and fees as `base` with the
+ * quote-side virtual reserve `initialVirtualQuote` (QuoteConfig.initial_virtual_quote, quote
+ * base units) in place of `initialVirtualSol`. Every `*Sol*` amount of such a curve
+ * (reserves, `solIn`, `solOut`, fees, graduation) is then in quote base units: integer math,
+ * fees rounded up and outputs down exactly as for SOL, whatever the quote's decimals.
+ */
+export function launchParamsForQuote(base, initialVirtualQuote) {
+    return { ...base, initialVirtualSol: initialVirtualQuote };
+}
 export function validateLaunchParams(p) {
     validateFees(p.fees);
     if (p.decimals < 0 || p.decimals > 9)

@@ -23,10 +23,10 @@ import {
   TransactionInstruction,
   type AccountMeta,
 } from "@solana/web3.js";
-import { discriminator } from "./constants.js";
+import { DEEP_CURVE_PROGRAM_ID, discriminator } from "./constants.js";
 import { PYTH_SOL_USD_PRICE_UPDATE } from "./pyth.js";
 
-/** deep-rewards program id (devnet/localnet keypair; not deployed until the rollout runs). */
+/** deep-rewards program id (Holder Rewards; live on mainnet since 2026-10-08, same id on every cluster). */
 export const DEEP_REWARDS_PROGRAM_ID = new PublicKey(
   "4z2KpxUcdNFXFpzxKtcmTv6aDMqE4CMLCdbYExLYeDE2",
 );
@@ -483,7 +483,53 @@ function refs(d: DistributorRef, programId: PublicKey) {
   };
 }
 
-/** Admin or root authority. */
+/**
+ * deep-curve's `QuoteConfig` PDA `["quote_config", quoteMint]` (an approved launch pair, e.g.
+ * DEEP). Kept for callers; since security review M-2 deep-rewards' permissionless
+ * `init_distributor` reads the token's `BondingCurve` instead (`rewardsCurvePda`).
+ */
+export function rewardsQuoteConfigPda(
+  quoteMint: PublicKey,
+  curveProgramId = DEEP_CURVE_PROGRAM_ID,
+): PublicKey {
+  return PublicKey.findProgramAddressSync(
+    [enc.encode("quote_config"), quoteMint.toBytes()],
+    curveProgramId,
+  )[0];
+}
+
+/**
+ * deep-curve's `BondingCurve` PDA `["curve", mint]`. deep-rewards reads it (owner, discriminator,
+ * the v4 `quote_mint` at byte 196) to make `init_distributor` permissionless for a token launched
+ * on deep-curve with that quote (security review M-2). Defined here so deep-rewards' check and
+ * this SDK agree on one derivation.
+ */
+export function rewardsCurvePda(
+  mint: PublicKey,
+  curveProgramId = DEEP_CURVE_PROGRAM_ID,
+): PublicKey {
+  return PublicKey.findProgramAddressSync([enc.encode("curve"), mint.toBytes()], curveProgramId)[0];
+}
+
+/**
+ * `init_distributor` by ANYONE (the payer funds the vault's ATA and the distributor's rent)
+ * for a token launched on deep-curve with `rewardMint` as its quote (multi-quote curves,
+ * docs/MULTI_QUOTE.md 6): the admin accounts, then the token's deep-curve `BondingCurve` as the
+ * one remaining account. The program refuses it (Unauthorized) for any other (mint, reward
+ * mint): a SOL curve, a curve with another quote, a mint that was not launched on deep-curve.
+ */
+export function rewardsInitDistributorPermissionlessIx(
+  payer: PublicKey,
+  d: DistributorRef,
+  programId = DEEP_REWARDS_PROGRAM_ID,
+  curveProgramId = DEEP_CURVE_PROGRAM_ID,
+) {
+  const ix = rewardsInitDistributorIx(payer, d, programId);
+  ix.keys.push(m(rewardsCurvePda(d.mint, curveProgramId), false, false));
+  return ix;
+}
+
+/** Admin or root authority (anyone for an approved quote: `rewardsInitDistributorPermissionlessIx`). */
 export function rewardsInitDistributorIx(
   authority: PublicKey,
   d: DistributorRef,

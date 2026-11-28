@@ -87,8 +87,16 @@ export interface FeeSchedule {
      * most MAX_REWARD_BPS). Never a token's rate by itself: the creator chooses one up to it.
      */
     maxRewardBps: bigint;
-    /** `Config.reserved_bps`: stored, read by no instruction. */
-    reservedBps: bigint;
+    /**
+     * `Config.referral_share_bps` (the former reserved field): the referrer's share of DEEP's
+     * protocol fee, at most MAX_REFERRAL_SHARE_BPS. Not a trader fee, so outside the 10% cap.
+     */
+    referralShareBps: bigint;
+    /**
+     * Mirrors the fifth argument of deep-curve `math::validate_fee_schedule` (a reward rate
+     * counted in the cap). The Config passes 0; only the cross-language fixtures set it.
+     */
+    holderRewardBps?: bigint;
 }
 /**
  * The on-chain total cap for a whole schedule (`validate_fee_schedule`): on each side, the
@@ -107,6 +115,24 @@ export declare function validateMaxRewardBps(maxRewardBps: bigint): void;
  * plus the rate exceeds MAX_TOTAL_FEE_BPS.
  */
 export declare function snapshotFees(s: Pick<FeeSchedule, "buyProtocolFeeBps" | "sellProtocolFeeBps"> & Partial<Pick<FeeSchedule, "maxRewardBps">>, rewardModel: RewardModel, rewardBps?: bigint): FeeConfigV1;
+/**
+ * Hard ceiling of the referral share: the part of DEEP's OWN protocol fee a trade's referrer
+ * receives (50%). Mirrors deep-curve `math::MAX_REFERRAL_SHARE_BPS`.
+ */
+export declare const MAX_REFERRAL_SHARE_BPS = 5000n;
+/** The owner's referral share (2026-10-12): 20% of DEEP's protocol fee. */
+export declare const DEFAULT_REFERRAL_SHARE_BPS = 2000n;
+export interface ReferralSplit {
+    /** To the referrer: `protocolFee × share / 10_000`, rounded DOWN. */
+    referral: bigint;
+    /** What stays DEEP's (the rounding remainder included). */
+    protocol: bigint;
+}
+/**
+ * Splits DEEP's protocol fee of one trade with its referrer (deep-curve `math::referral_split`).
+ * The trader pays the same either way; `referral + protocol === protocolFee`.
+ */
+export declare function referralSplit(protocolFee: bigint, shareBps: bigint): ReferralSplit;
 /** Routes the reward part of a fee (`FeeSplit.creator`) by reward model. */
 export declare function routeFees(rewardModel: RewardModel, fees: FeeSplit): FeeRouting;
 export interface BuyQuoteV1 extends BuyQuote {

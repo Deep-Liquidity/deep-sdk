@@ -76,6 +76,7 @@ export function readConfigParams(data, offset = 0, version = 3) {
         launchFeeUsdCents,
         sellProtocolFeeBps,
         maxRewardBps,
+        referralShareBps: reservedBps,
         reservedBps,
     };
 }

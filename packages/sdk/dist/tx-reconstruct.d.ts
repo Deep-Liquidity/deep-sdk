@@ -50,10 +50,18 @@ export interface CurveTxFeeEvent {
     event: FeeEvent | null;
     reconstructed?: true;
 }
+/**
+ * Where a complete read came from: `cpi`, the event self-CPIs the upgraded programs record in
+ * the transaction's inner instructions (never truncated; the log only fills a gap), or `logs`,
+ * the `Program data:` lines (the programs before the upgrade), rebuilt when the log was cut.
+ */
+export type TxEventSource = "cpi" | "logs";
 export interface CurveTxRead {
     status: TxReadStatus;
     /** The runtime cut this transaction's log. */
     truncated: boolean;
+    /** Which channel the events came from (see `TxEventSource`); absent means `logs`. */
+    source?: TxEventSource;
     events: CurveTxEvent[];
     feeEvents: CurveTxFeeEvent[];
     /** `unreadable` only: why. */
@@ -75,11 +83,21 @@ export interface AmmTxSwap extends ParsedAmmSwap {
 export interface AmmTxRead {
     status: TxReadStatus;
     truncated: boolean;
+    /** Which channel the swaps came from (see `TxEventSource`); absent means `logs`. */
+    source?: TxEventSource;
     /** In log order: position `i` is the index `parseAmmSwapEventsWithSource` gives the swap. */
     swaps: AmmTxSwap[];
     reason?: string;
     checks?: string[];
 }
+/**
+ * The deep-curve events of a transaction from its event self-CPIs (the upgraded programs),
+ * merged with what the reliable part of the log shows at an index the CPI channel lacks;
+ * `null` when the transaction carries no CPI events of the program (then read the log, or
+ * reconstruct). Synchronous and complete: no chain read, no proof needed, the runtime recorded
+ * every event. `(signature, index)` keeps meaning what it meant for a log-only transaction.
+ */
+export declare function curveEventsFromInstructions(tx: RpcTransaction, programId?: PublicKey): CurveTxRead | null;
 /**
  * The deep-curve events of one confirmed, successful transaction, complete even when its log
  * was truncated (see the top of this file). `signature` is the transaction's own signature;
@@ -90,6 +108,13 @@ export interface AmmTxRead {
  * A truncated transaction that lost the event of any other instruction is `unreadable`.
  */
 export declare function readCurveTransaction(tx: RpcTransaction, signature: string, reader: ChainReader, programId?: PublicKey): Promise<CurveTxRead>;
+/**
+ * The DeepSwap swaps of a transaction from its event self-CPIs (the upgraded programs), with
+ * `source`, `feesV1` and `referral` paired as the log parser pairs them, merged with any swap
+ * the reliable part of the log shows for an invocation the CPI channel lacks; `null` when the
+ * transaction carries no CPI events of the program. Synchronous and complete.
+ */
+export declare function ammSwapsFromInstructions(tx: RpcTransaction, programId?: PublicKey): AmmTxRead | null;
 /**
  * The DeepSwap `SwapEvent`s (with their `SwapFeesV1`) of one confirmed, successful
  * transaction, complete even when its log was truncated (see the top of this file).

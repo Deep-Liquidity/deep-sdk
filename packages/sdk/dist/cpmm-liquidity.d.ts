@@ -1,4 +1,5 @@
 import { type AccountMeta, PublicKey, TransactionInstruction } from "@solana/web3.js";
+import { type CpiEventsOption } from "./event-cpi-accounts.js";
 import { type CpmmPoolState } from "./raydium-cpmm.js";
 export declare const MEMO_PROGRAM_ID: PublicKey;
 /**
@@ -12,7 +13,7 @@ export declare function cpmmLpToTokens(lpAmount: bigint, lpSupply: bigint, reser
 };
 /** The most LP a deposit of at most `maxAmount` of one side can mint (rounded down). */
 export declare function cpmmLpForTokenAmount(maxAmount: bigint, reserve: bigint, lpSupply: bigint): bigint;
-export interface CpmmLiquidityArgs {
+export interface CpmmLiquidityArgs extends CpiEventsOption {
     programId: PublicKey;
     owner: PublicKey;
     poolId: PublicKey;

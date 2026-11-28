@@ -27,7 +27,9 @@ import {
   type RewardModel,
 } from "@deepliquidity/curve-math";
 import { DEEP_CURVE_PROGRAM_ID, discriminator, TOKEN_METADATA_PROGRAM_ID } from "./constants.js";
+import { eventCpiMetas, type CpiEventsOption } from "./event-cpi-accounts.js";
 import { PYTH_SOL_USD_PRICE_UPDATE } from "./pyth.js";
+import { curveReferralMeta } from "./referral.js";
 
 export * from "./constants.js";
 export * from "./events.js";
@@ -37,6 +39,7 @@ export * from "./cpmm-liquidity.js";
 export * from "./amm-events.js";
 export * from "./lifecycle.js";
 export * from "./pyth.js";
+export * from "./quotes.js";
 export * from "./config.js";
 export * from "./program-data.js";
 export * from "./pairs.js";
@@ -44,6 +47,7 @@ export * from "./cpmm-initialize.js";
 export * from "./creator-links.js";
 export * from "./squads.js";
 export * from "./genesis.js";
+export * from "./confirm.js";
 export * from "./builder.js";
 export * from "./splitter.js";
 export * from "./merkle.js";
@@ -53,7 +57,11 @@ export * from "./log-truncation.js";
 export * from "./tx-frames.js";
 export * from "./tx-reconstruct.js";
 export * from "./transfer-hook.js";
+export * from "./referral.js";
 export * from "./integrator-fee.js";
+export * from "./event-cpi-accounts.js";
+export * from "./cpi-events.js";
+export * from "./quote.js";
 
 const enc = new TextEncoder();
 
@@ -124,7 +132,7 @@ class Writer {
 
 export const METADATA_LIMITS = { name: 32, symbol: 10, uri: 200 } as const;
 
-export interface CreateTokenArgs {
+export interface CreateTokenArgs extends CpiEventsOption {
   creator: PublicKey;
   mint: PublicKey;
   name: string;
@@ -254,6 +262,7 @@ export function createTokenIx(a: CreateTokenArgs): TransactionInstruction {
       { pubkey: TOKEN_METADATA_PROGRAM_ID, isSigner: false, isWritable: false },
       { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
       { pubkey: SYSVAR_RENT_PUBKEY, isSigner: false, isWritable: false },
+      ...eventCpiMetas(programId),
     ],
     data: new Writer()
       .bytes(discriminator("global", "create_token"))
@@ -267,7 +276,7 @@ export function createTokenIx(a: CreateTokenArgs): TransactionInstruction {
   });
 }
 
-export interface TradeArgs {
+export interface TradeArgs extends CpiEventsOption {
   user: PublicKey;
   mint: PublicKey;
   /**
@@ -282,6 +291,11 @@ export interface TradeArgs {
   /** Unix seconds after which the program rejects the trade. */
   deadline: bigint;
   programId?: PublicKey;
+  /**
+   * A partner's key: its referral account (`curveReferralPda`) is appended, and on chain it
+   * receives `Config.referral_share_bps` of DEEP's protocol fee. The trader pays the same.
+   */
+  referrer?: PublicKey;
 }
 
 function tradeIx(name: "buy" | "sell", a: TradeArgs): TransactionInstruction {
@@ -303,6 +317,9 @@ function tradeIx(name: "buy" | "sell", a: TradeArgs): TransactionInstruction {
       { pubkey: TOKEN_PROGRAM_ID, isSigner: false, isWritable: false },
       { pubkey: ASSOCIATED_TOKEN_PROGRAM_ID, isSigner: false, isWritable: false },
       { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
+      // the event-CPI accounts come before the remaining accounts (the referral)
+      ...eventCpiMetas(programId),
+      ...(a.referrer ? [curveReferralMeta(a.referrer, programId)] : []),
     ],
     data: new Writer()
       .bytes(discriminator("global", name))
@@ -321,12 +338,15 @@ export function setPausedIx(
   admin: PublicKey,
   paused: boolean,
   programId = DEEP_CURVE_PROGRAM_ID,
+  /** @deprecated Ignored: the event-CPI accounts are always included. */
+  _cpiEvents?: boolean,
 ): TransactionInstruction {
   return new TransactionInstruction({
     programId,
     keys: [
       { pubkey: admin, isSigner: true, isWritable: false },
       { pubkey: configPda(programId), isSigner: false, isWritable: true },
+      ...eventCpiMetas(programId),
     ],
     data: new Writer()
       .bytes(discriminator("global", "set_paused"))
@@ -381,6 +401,14 @@ export interface BondingCurveAccount {
   rewardModel: number;
   /** v3: Holder reward fees held on the curve until `sweepHolderFeesIx`. 0n before v3. */
   holderFeesUnclaimed: bigint;
+  /**
+   * v4 (multi-quote): the curve's quote asset. `PublicKey.default` = native SOL (every v1-v3
+   * curve). For a token-quoted curve every `*Sol*` amount (reserves, fees) is in this mint's
+   * base units, and it trades through `buyV2Ix` / `sellV2Ix`.
+   */
+  quoteMint?: PublicKey;
+  /** v4: quote units `fund_graduation` took out of the migration fee (0n otherwise). */
+  rentQuoteSpent?: bigint;
 }
 
 /** v1 layout (deployed on devnet before the v2 upgrade; migrate with migrateCurveIx). */
@@ -425,7 +453,10 @@ export function curveTotalFeeBps(
   return { buy: Number(t.buy), sell: Number(t.sell) };
 }
 
-/** Accepts v1 (177 B), v2 (185 B) (neither migrated yet) and v3 (196 B) accounts. */
+/**
+ * Accepts v1 (177 B), v2 (185 B) (neither migrated yet), v3 (196 B, SOL) and v4 (236 B,
+ * token-quoted) accounts.
+ */
 export function decodeBondingCurve(data: Uint8Array): BondingCurveAccount {
   if (data.length < BONDING_CURVE_V1_SIZE) throw new Error("account too small for BondingCurve");
   const disc = discriminator("account", "BondingCurve");
@@ -476,6 +507,9 @@ export function decodeBondingCurve(data: Uint8Array): BondingCurveAccount {
       ? REWARD_MODEL.Creator
       : REWARD_MODEL.Standard;
   const holderFeesUnclaimed = v3 ? u64() : 0n;
+  const v4 = data.length >= BONDING_CURVE_SIZE + 40;
+  const quoteMint = v4 ? pk() : PublicKey.default;
+  const rentQuoteSpent = v4 ? u64() : 0n;
   return {
     mint,
     creator,
@@ -501,6 +535,8 @@ export function decodeBondingCurve(data: Uint8Array): BondingCurveAccount {
     sellProtocolFeeBps,
     rewardModel: model,
     holderFeesUnclaimed,
+    quoteMint,
+    rentQuoteSpent,
   };
 }
 
@@ -536,7 +572,9 @@ export interface ConfigAccount {
    * 0 on a v1/v2 account (`migrate_config` then writes 500).
    */
   maxRewardBps: number;
-  /** v3: reserved (stored, read by no instruction). */
+  /** v3: the referrer's share of DEEP's protocol fee, bps (`Config.referral_share_bps`). */
+  referralShareBps?: number;
+  /** @deprecated Old name of `referralShareBps` (same value). */
   reservedBps: number;
 }
 
@@ -557,7 +595,7 @@ export function configFeeSchedule(c: ConfigAccount): FeeSchedule {
     sellProtocolFeeBps: BigInt(c.sellProtocolFeeBps),
     creatorFeeBps: BigInt(c.creatorFeeBps),
     maxRewardBps: BigInt(c.maxRewardBps),
-    reservedBps: BigInt(c.reservedBps),
+    referralShareBps: BigInt(c.referralShareBps ?? c.reservedBps),
   };
 }
 
@@ -607,6 +645,8 @@ export function decodeConfig(data: Uint8Array): ConfigAccount {
     ...head,
     sellProtocolFeeBps: v3 ? v.getUint16(CONFIG_V2_SIZE, true) : head.protocolFeeBps,
     maxRewardBps: v3 ? v.getUint16(CONFIG_V2_SIZE + 2, true) : 0,
+    referralShareBps: v3 ? v.getUint16(CONFIG_V2_SIZE + 4, true) : 0,
     reservedBps: v3 ? v.getUint16(CONFIG_V2_SIZE + 4, true) : 0,
   };
 }
+export * from "./metadata-upload.js";

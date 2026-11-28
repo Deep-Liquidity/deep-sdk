@@ -24,7 +24,7 @@ has everything a wallet, trading terminal, bot or aggregator needs to support th
 
 | Package | What it does |
 | --- | --- |
-| [`@deepliquidity/sdk`](./packages/sdk) | PDAs, instruction builders (create, buy, sell, claim, swap, add/remove liquidity, create pool, claim holder rewards), account and event decoders, Token-2022 aware quotes, and the program IDLs |
+| [`@deepliquidity/sdk`](./packages/sdk) | PDAs, instructions (create, buy, sell, claim, swap, add/remove liquidity, create pool, claim holder rewards), account and event decoders, Token-2022 aware quotes, and the program IDLs |
 | [`@deepliquidity/curve-math`](./packages/curve-math) | The bonding-curve and fee maths in integer `bigint`, bit-for-bit identical to the on-chain program |
 | [`@deepliquidity/shared-types`](./packages/shared-types) | Types for the public DEEP API (tokens, trades, candles, pools, pairs, rewards, stocks) |
 
@@ -42,8 +42,11 @@ and has its readable source in `src/`.
   and the USD launch fee priced from Pyth, with the programs' own rounding.
 - 🎁 **Holder Rewards**: read a token's reward rounds, verify a Merkle proof offline and build
   the claim.
+- 🪙 **Token pairs**: curves quoted in an approved token (DEEP first) as well as SOL: read a
+  curve's `quoteMint` and its `QuoteConfig`, and build `createTokenV2Ix`, `buyV2Ix`, `sellV2Ix`
+  and the token-quoted graduation (`fundGraduationIxs`, `graduateV2Ixs`).
 - 📡 **Events**: decode `TokenCreated`, `Trade`, `Graduated` and DeepSwap `SwapEvent` straight
-  from transaction logs.
+  from transaction logs; every curve event carries its `quoteMint`.
 - 🧾 **IDLs**: `@deepliquidity/sdk/idl/deep_curve.json`, `deep_amm.json` and `deep_rewards.json`.
 
 ## Quick start
@@ -63,6 +66,19 @@ More in [`packages/sdk/examples`](./packages/sdk/examples): watch launches live,
 quote and buy, sell, swap on DeepSwap, add and remove liquidity, claim creator fees. Every
 example builds real transactions and **simulates** them by default; none of them reads a
 keypair.
+
+## Token pairs (0.2.0)
+
+A Deep Curve token launches against SOL or against an approved quote asset (DEEP first). Read
+the pair before formatting any amount: `decodeBondingCurve(data).quoteMint` (`PublicKey.default`
+= SOL). On a token-quoted curve the reserves, fees and `TradeEvent.solAmount` are in the quote's
+base units (DEEP has 6 decimals), and trades use `buyV2Ix` / `sellV2Ix`; a SOL curve keeps
+`buyIx` / `sellIx`, unchanged. Details in [`packages/sdk`](./packages/sdk#token-pairs-curves-quoted-in-deep)
+and the [CHANGELOG](./packages/sdk/CHANGELOG.md).
+
+**Event layout:** the upgraded deep-curve appends `quote_mint` (32 bytes) to its events, SOL
+curves included. This SDK (0.1.3 too) is length-tolerant; a decoder that rejects trailing bytes
+must be regenerated from the new IDLs.
 
 ## Programs
 

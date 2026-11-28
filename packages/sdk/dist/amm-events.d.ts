@@ -50,6 +50,43 @@ export interface AmmSwapFeesV1Raw {
 /** Null when `data` is not a SwapFeesV1 event; throws RangeError on an invalid bool. */
 export declare function decodeAmmSwapFeesV1(data: Uint8Array): AmmSwapFeesV1Raw | null;
 /**
+ * deep-amm `ReferralFee` (docs/REFERRALS.md): a V1 swap paid its approved referrer a share of
+ * DEEP's protocol fee, out of the pool's quote vault. Emitted by the swap's own invocation,
+ * after its transfers. `protocolFee` is DEEP's WHOLE fee (what `SwapFeesV1.protocolFee` says);
+ * `protocolFee - amount` stayed DEEP's.
+ */
+export interface AmmReferralFeeRaw {
+    poolId: PublicKey;
+    referrer: PublicKey;
+    trader: PublicKey;
+    quoteMint: PublicKey;
+    isBuy: boolean;
+    protocolFee: bigint;
+    amount: bigint;
+}
+/** Null when `data` is not a deep-amm ReferralFee event; throws RangeError on an invalid bool. */
+export declare function decodeAmmReferralFee(data: Uint8Array): AmmReferralFeeRaw | null;
+/** deep-amm `ReferralClaimed`: a referrer claimed (or closed) its vault of `mint`. */
+export interface AmmReferralClaimedRaw {
+    referrer: PublicKey;
+    mint: PublicKey;
+    amount: bigint;
+}
+/** deep-amm `ReferralApprovalChanged`: the admin approved or revoked a referral vault. */
+export interface AmmReferralApprovalChangedRaw {
+    referrer: PublicKey;
+    mint: PublicKey;
+    approved: boolean;
+}
+export declare function decodeAmmReferralClaimed(data: Uint8Array): AmmReferralClaimedRaw | null;
+/** Null when not that event; throws RangeError on an invalid bool. */
+export declare function decodeAmmReferralApprovalChanged(data: Uint8Array): AmmReferralApprovalChangedRaw | null;
+/**
+ * True when `r` is the ReferralFee of the swap `e` with fees `fees`: same pool, same side and
+ * quote mint, DEEP's whole fee as the swap reports it, and a share no larger than that fee.
+ */
+export declare function referralFeeMatch(e: AmmSwapEventRaw, fees: AmmSwapFeesV1Raw | undefined, r: AmmReferralFeeRaw): boolean;
+/**
  * True when `fees` is the SwapFeesV1 of the swap `e`: same pool, same side, the quote mint on
  * the fee side, and the same amounts as the SwapEvent reports (for a V1 swap its `tradeFee`
  * is LP + protocol and its `creatorFee` the reward).
@@ -64,25 +101,34 @@ export interface PoolSwapRates {
     fundFeeRate: bigint;
 }
 /**
- * Turns a SOL-pair SwapEvent into a trade: side, amounts, and the pool's reserves right
- * after the swap. The protocol and fund slices of the trade fee leave the pool's
- * reserves (same floor rounding as the program), so they're subtracted from the input
- * side; the LP share stays. The creator fee (charged on top of the trade fee, on the input
- * or the output side) leaves the reserves too and is reported separately. For a sell with
- * the creator fee on the SOL output, `solAmount` is what the trader received, i.e. already
- * net of that fee. Returns null for pairs without WSOL.
+ * Turns a graduation-pool SwapEvent into a trade: side, amounts, and the pool's reserves right
+ * after the swap. The side is decided by the pool's QUOTE (docs/MULTI_QUOTE.md): a buy pays
+ * the quote in and gets the token out. The quote is, in order: the swap's
+ * `SwapFeesV1.quoteMint` (set by the program on every V1 swap), `ctx.quoteMint` (the token's
+ * indexed quote, when the caller knows it), else the approved quote among the two mints by
+ * priority (SOL first, `pairQuoteMint`). The `sol*` fields of the result keep their names
+ * and hold base units of that quote (lamports for a SOL pool); `quoteMint` says which, and is
+ * absent on a SOL pool so SOL-pool events are unchanged.
+ *
+ * The protocol and fund slices of the trade fee leave the pool's reserves (same floor
+ * rounding as the program), so they're subtracted from the input side; the LP share stays.
+ * The creator fee (charged on top of the trade fee, on the input or the output side) leaves
+ * the reserves too and is reported separately. For a sell with the creator fee on the quote
+ * output, `solAmount` is what the trader received, i.e. already net of that fee. Returns null
+ * for pairs without an approved quote.
  *
  * DEEP V1 pools: pass the swap's `SwapFeesV1` as `feesV1` (`parseAmmSwapEventsWithSource`
- * pairs them). Then `rates` is not used: every fee of a V1 swap is in SOL, on a sell
+ * pairs them). Then `rates` is not used: every fee of a V1 swap is in the quote, on a sell
  * `solAmount` is net of the whole fee, `tradeFee` is the LP + DEEP parts, `protocolFee` is
  * DEEP's exact part, `fundFee` is 0, `creatorFee` is the reward part, and the DEEP and reward
- * parts leave the SOL reserves in both directions. Returns null when `feesV1` does not belong
- * to `e`. Without `feesV1` the legacy arithmetic applies unchanged, which is WRONG for a V1
- * swap: always pass it when the transaction has one.
+ * parts leave the quote reserves in both directions. Returns null when `feesV1` does not
+ * belong to `e`. Without `feesV1` the legacy arithmetic applies unchanged, which is WRONG for a
+ * V1 swap: always pass it when the transaction has one.
  */
 export declare function toPoolSwap(e: AmmSwapEventRaw, ctx: {
     trader: string;
     timestamp: bigint;
+    quoteMint?: PublicKey;
 }, rates?: PoolSwapRates, feesV1?: AmmSwapFeesV1Raw | null): PoolSwapEvent | null;
 /** Where a SwapEvent came from, to find the swap instruction's accounts. */
 export interface AmmEventSource {
@@ -102,6 +148,12 @@ export interface ParsedAmmSwap {
      * Present only for a swap of a V1 pool; pass it to `toPoolSwap` / `toPairSwap`.
      */
     feesV1?: AmmSwapFeesV1Raw;
+    /**
+     * The `ReferralFee` the same invocation emitted for this swap (docs/REFERRALS.md): DEEP's
+     * fee of the swap is `feesV1.protocolFee - referral.amount`. Attached only when it belongs
+     * to the swap (`referralFeeMatch`).
+     */
+    referral?: AmmReferralFeeRaw;
 }
 /**
  * SwapEvents emitted by `programId` itself, in log order, with the instruction that
@@ -115,3 +167,15 @@ export interface ParsedAmmSwap {
 export declare function parseAmmSwapEventsWithSource(logs: readonly string[], programId?: PublicKey): ParsedAmmSwap[];
 /** SwapEvents emitted by `programId` itself, in log order (see parseAmmSwapEventsWithSource). */
 export declare function parseAmmSwapEvents(logs: readonly string[], programId?: PublicKey): AmmSwapEventRaw[];
+/** A deep-amm referral event that is not tied to a swap. */
+export type AmmReferralEvent = ({
+    name: "ReferralClaimed";
+} & AmmReferralClaimedRaw) | ({
+    name: "ReferralApprovalChanged";
+} & AmmReferralApprovalChangedRaw);
+/**
+ * `ReferralClaimed` and `ReferralApprovalChanged` events emitted by `programId` itself, in log
+ * order (the invoke stack is tracked, so another program cannot spoof them). A swap's
+ * `ReferralFee` is on its swap (`ParsedAmmSwap.referral`).
+ */
+export declare function parseAmmReferralEvents(logs: readonly string[], programId?: PublicKey): AmmReferralEvent[];

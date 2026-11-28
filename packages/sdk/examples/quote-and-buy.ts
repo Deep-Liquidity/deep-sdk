@@ -1,12 +1,12 @@
 /**
  * Quote a curve buy with the program's own integer math, build the transaction (compute budget +
- * `buy` with a slippage floor and a deadline), and SIMULATE it on devnet. Nothing is signed or sent.
+ * `buy` with a slippage floor and a deadline), and SIMULATE it on mainnet. Nothing is signed or sent.
  *
  *   pnpm --filter @deep/sdk exec tsx examples/quote-and-buy.ts --mint <mint> \
  *     [--sol 0.01] [--slippage-bps 100] [--payer <public key>] [--rpc <url>]
  *
- * --payer defaults to a funded devnet key read from the deep-curve Config (the admin or the
- * migration authority): any public key with enough devnet SOL works, since nothing is signed.
+ * --payer defaults to a funded key read from the deep-curve Config (the admin or the
+ * migration authority): any public key with enough SOL works, since nothing is signed.
  */
 import { quoteBuy } from "@deepliquidity/curve-math";
 import { ComputeBudgetProgram, PublicKey } from "@solana/web3.js";
@@ -18,7 +18,7 @@ import {
   decodeBondingCurve,
   decodeConfig,
 } from "@deepliquidity/sdk";
-import { args, devnet, fundedKey, nowSec, simulate, sol } from "./_shared.js";
+import { args, connect, fundedKey, nowSec, simulate, sol } from "./_shared.js";
 
 const a = args({
   mint: { type: "string" },
@@ -26,7 +26,7 @@ const a = args({
   "slippage-bps": { type: "string", default: "100" },
 });
 if (!a.mint) throw new Error("--mint <mint> is required (examples/read-curve.ts lists curves)");
-const conn = await devnet(a.rpc);
+const conn = await connect(a.rpc);
 const mint = new PublicKey(a.mint);
 const solIn = BigInt(Math.round(Number(a.sol) * 1e9));
 

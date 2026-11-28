@@ -76,82 +76,95 @@ const FEED = {
   },
 } as const;
 
+// Created by packages/sdk/scripts/devnet-test-stocks.ts on 2026-10-05.
+// Separate constants per cluster so a single-cluster bundle (the mainnet web app) can import
+// only its own list and tree-shake the other (the `@__PURE__` call lets a bundler drop it:
+// the `...FEED.X` spreads would otherwise count as possible side effects).
+export const STOCK_REGISTRY_DEVNET: readonly StockListing[] = /* @__PURE__ */ Object.freeze([
+  {
+    mint: "Hkzvca71JuFQrJnJQfpp79ko49xgx8g6hpuGwdjihtYb",
+    symbol: "tTSLA",
+    underlying: "TSLA",
+    company: "Tesla",
+    issuer: TEST_ISSUER,
+    ...FEED.TSLA,
+    test: true,
+  },
+  {
+    mint: "EBmUwSxuxia4rzfSSUKiqkHb4zraNK26SHfEZitett8Y",
+    symbol: "tNVDA",
+    underlying: "NVDA",
+    company: "NVIDIA",
+    issuer: TEST_ISSUER,
+    ...FEED.NVDA,
+    test: true,
+  },
+  {
+    mint: "D2ijNtVFZdN3LALuCUeWYa9w326UjVAHAjmCXRiuoFa8",
+    symbol: "tSPY",
+    underlying: "SPY",
+    company: "SPDR S&P 500 ETF",
+    issuer: TEST_ISSUER,
+    ...FEED.SPY,
+    test: true,
+  },
+]);
+
+// Verified on mainnet RPC 2026-10-05: Token-2022, freeze authority, TransferHook program null.
+export const STOCK_REGISTRY_MAINNET: readonly StockListing[] = [
+  {
+    mint: "XsDoVfqeBukxuZHWhdvWHBhgEHjGNst4MLodqsJHzoB",
+    symbol: "TSLAx",
+    underlying: "TSLA",
+    company: "Tesla",
+    issuer: XSTOCKS,
+    ...FEED.TSLA,
+    test: false,
+  },
+  {
+    mint: "Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh",
+    symbol: "NVDAx",
+    underlying: "NVDA",
+    company: "NVIDIA",
+    issuer: XSTOCKS,
+    ...FEED.NVDA,
+    test: false,
+  },
+  {
+    mint: "XsoCS1TfEyfFhfvj8EtZ528L3CaKBDBRqRapnBbDF2W",
+    symbol: "SPYx",
+    underlying: "SPY",
+    company: "SPDR S&P 500 ETF",
+    issuer: XSTOCKS,
+    ...FEED.SPY,
+    test: false,
+  },
+  {
+    mint: "gEGtLTPNQ7jcg25zTetkbmF7teoDLcrfTnQfmn2ondo",
+    symbol: "NVDAon",
+    underlying: "NVDA",
+    company: "NVIDIA",
+    issuer: ONDO,
+    ...FEED.NVDA,
+    test: false,
+  },
+];
+
 export const STOCK_REGISTRY: Record<StockCluster, readonly StockListing[]> = {
-  // Created by packages/sdk/scripts/devnet-test-stocks.ts on 2026-10-05.
-  devnet: [
-    {
-      mint: "Hkzvca71JuFQrJnJQfpp79ko49xgx8g6hpuGwdjihtYb",
-      symbol: "tTSLA",
-      underlying: "TSLA",
-      company: "Tesla",
-      issuer: TEST_ISSUER,
-      ...FEED.TSLA,
-      test: true,
-    },
-    {
-      mint: "EBmUwSxuxia4rzfSSUKiqkHb4zraNK26SHfEZitett8Y",
-      symbol: "tNVDA",
-      underlying: "NVDA",
-      company: "NVIDIA",
-      issuer: TEST_ISSUER,
-      ...FEED.NVDA,
-      test: true,
-    },
-    {
-      mint: "D2ijNtVFZdN3LALuCUeWYa9w326UjVAHAjmCXRiuoFa8",
-      symbol: "tSPY",
-      underlying: "SPY",
-      company: "SPDR S&P 500 ETF",
-      issuer: TEST_ISSUER,
-      ...FEED.SPY,
-      test: true,
-    },
-  ],
-  // Verified on mainnet RPC 2026-10-05: Token-2022, freeze authority, TransferHook program null.
-  mainnet: [
-    {
-      mint: "XsDoVfqeBukxuZHWhdvWHBhgEHjGNst4MLodqsJHzoB",
-      symbol: "TSLAx",
-      underlying: "TSLA",
-      company: "Tesla",
-      issuer: XSTOCKS,
-      ...FEED.TSLA,
-      test: false,
-    },
-    {
-      mint: "Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh",
-      symbol: "NVDAx",
-      underlying: "NVDA",
-      company: "NVIDIA",
-      issuer: XSTOCKS,
-      ...FEED.NVDA,
-      test: false,
-    },
-    {
-      mint: "XsoCS1TfEyfFhfvj8EtZ528L3CaKBDBRqRapnBbDF2W",
-      symbol: "SPYx",
-      underlying: "SPY",
-      company: "SPDR S&P 500 ETF",
-      issuer: XSTOCKS,
-      ...FEED.SPY,
-      test: false,
-    },
-    {
-      mint: "gEGtLTPNQ7jcg25zTetkbmF7teoDLcrfTnQfmn2ondo",
-      symbol: "NVDAon",
-      underlying: "NVDA",
-      company: "NVIDIA",
-      issuer: ONDO,
-      ...FEED.NVDA,
-      test: false,
-    },
-  ],
+  devnet: STOCK_REGISTRY_DEVNET,
+  mainnet: STOCK_REGISTRY_MAINNET,
 };
 
 /** Quote tokens stock pairs are priced in. */
+export const STOCK_QUOTES_DEVNET: readonly StockQuote[] = /* @__PURE__ */ Object.freeze([
+  { mint: "AicW4cTqbzHf9AhRtuq5TpAE263Ybt6WzXxfBUyJT8CZ", symbol: "tUSDC", test: true },
+]);
+export const STOCK_QUOTES_MAINNET: readonly StockQuote[] = [
+  { mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", symbol: "USDC", test: false },
+];
 export const STOCK_QUOTES: Record<StockCluster, readonly StockQuote[]> = {
-  devnet: [{ mint: "AicW4cTqbzHf9AhRtuq5TpAE263Ybt6WzXxfBUyJT8CZ", symbol: "tUSDC", test: true }],
-  mainnet: [{ mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", symbol: "USDC", test: false }],
+  devnet: STOCK_QUOTES_DEVNET,
+  mainnet: STOCK_QUOTES_MAINNET,
 };
 
 /** "devnet" | "mainnet" for a cluster name; null for localnet or anything unknown. */
@@ -242,9 +255,21 @@ export function stocksGate(a: {
   /** Parsed release/legal-signoff.json, or null when absent. */
   signoff?: unknown;
 }): StocksGate {
-  const c = stockCluster(a.cluster);
-  if (c === "devnet")
+  if (stockCluster(a.cluster) === "devnet")
     return { enabled: true, mode: "test", reason: "devnet TEST stocks (no value, not securities)" };
+  return stocksGateLive(a);
+}
+
+/**
+ * `stocksGate` without its devnet branch (devnet is off here; every other cluster gets the same
+ * answer), so a mainnet bundle that calls only this one carries no devnet TEST-stock copy.
+ */
+export function stocksGateLive(a: {
+  cluster: string;
+  mainnetFlag?: string | null;
+  signoff?: unknown;
+}): StocksGate {
+  const c = stockCluster(a.cluster);
   if (c !== "mainnet")
     return { enabled: false, mode: "off", reason: `no stock list for ${a.cluster}` };
   if (a.mainnetFlag !== "on")

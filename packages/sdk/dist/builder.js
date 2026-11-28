@@ -22,8 +22,8 @@ import { PublicKey } from "@solana/web3.js";
  * receives SOL from `distribute`; it signs nothing except legacy `collect_fund_fee`.
  */
 export const DEEP_BUILDER_WALLET = {
-    devnet: new PublicKey("5aAGC72doS9xML4omM4jVHCQU864T4oWXV839fR8hKyp"),
-    mainnet: new PublicKey("7S9b5c2vEYhiVzqijW2SehGzJ5DAio1X2KdN2fEXgykX"),
+    devnet: /* @__PURE__ */ new PublicKey("5aAGC72doS9xML4omM4jVHCQU864T4oWXV839fR8hKyp"),
+    mainnet: /* @__PURE__ */ new PublicKey("7S9b5c2vEYhiVzqijW2SehGzJ5DAio1X2KdN2fEXgykX"),
 };
 /**
  * deep-amm: the only `fund_fee_rate` an AmmConfig can hold (share OF the trade fee, per 1e6).

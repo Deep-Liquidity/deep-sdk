@@ -9,6 +9,7 @@
 import { PublicKey } from "@solana/web3.js";
 import { discriminator } from "./constants.js";
 import { DEEP_AMM_FEES } from "./deep-amm.js";
+import { pairQuoteMint } from "./quotes.js";
 import { CPMM_FEE_DENOMINATOR, DEEP_AMM_PROGRAM_ID, NATIVE_MINT } from "./raydium-cpmm.js";
 const SWAP_EVENT_DISC = discriminator("event", "SwapEvent");
 const SWAP_EVENT_SIZE = 32 + 8 * 6 + 1 + 32 + 32 + 8 + 8 + 1;
@@ -75,6 +76,73 @@ export function decodeAmmSwapFeesV1(data) {
         rewardModel: data[97],
     };
 }
+const REFERRAL_FEE_DISC = discriminator("event", "ReferralFee");
+const REFERRAL_FEE_SIZE = 32 * 4 + 1 + 8 + 8;
+/** Null when `data` is not a deep-amm ReferralFee event; throws RangeError on an invalid bool. */
+export function decodeAmmReferralFee(data) {
+    if (data.length < 8 + REFERRAL_FEE_SIZE)
+        return null;
+    for (let i = 0; i < 8; i++)
+        if (data[i] !== REFERRAL_FEE_DISC[i])
+            return null;
+    const v = new DataView(data.buffer, data.byteOffset, data.byteLength);
+    const isBuy = data[136];
+    if (isBuy !== 0 && isBuy !== 1)
+        throw new RangeError("invalid bool");
+    return {
+        poolId: new PublicKey(data.slice(8, 40)),
+        referrer: new PublicKey(data.slice(40, 72)),
+        trader: new PublicKey(data.slice(72, 104)),
+        quoteMint: new PublicKey(data.slice(104, 136)),
+        isBuy: isBuy === 1,
+        protocolFee: v.getBigUint64(137, true),
+        amount: v.getBigUint64(145, true),
+    };
+}
+const REFERRAL_CLAIMED_DISC = discriminator("event", "ReferralClaimed");
+const REFERRAL_APPROVAL_DISC = discriminator("event", "ReferralApprovalChanged");
+export function decodeAmmReferralClaimed(data) {
+    if (data.length < 8 + 72)
+        return null;
+    for (let i = 0; i < 8; i++)
+        if (data[i] !== REFERRAL_CLAIMED_DISC[i])
+            return null;
+    const v = new DataView(data.buffer, data.byteOffset, data.byteLength);
+    return {
+        referrer: new PublicKey(data.slice(8, 40)),
+        mint: new PublicKey(data.slice(40, 72)),
+        amount: v.getBigUint64(72, true),
+    };
+}
+/** Null when not that event; throws RangeError on an invalid bool. */
+export function decodeAmmReferralApprovalChanged(data) {
+    if (data.length < 8 + 65)
+        return null;
+    for (let i = 0; i < 8; i++)
+        if (data[i] !== REFERRAL_APPROVAL_DISC[i])
+            return null;
+    const b = data[72];
+    if (b !== 0 && b !== 1)
+        throw new RangeError("invalid bool");
+    return {
+        referrer: new PublicKey(data.slice(8, 40)),
+        mint: new PublicKey(data.slice(40, 72)),
+        approved: b === 1,
+    };
+}
+/**
+ * True when `r` is the ReferralFee of the swap `e` with fees `fees`: same pool, same side and
+ * quote mint, DEEP's whole fee as the swap reports it, and a share no larger than that fee.
+ */
+export function referralFeeMatch(e, fees, r) {
+    return (!!fees &&
+        r.poolId.equals(e.poolId) &&
+        r.isBuy === fees.isBuy &&
+        r.quoteMint.equals(fees.quoteMint) &&
+        r.protocolFee === fees.protocolFee &&
+        r.amount > 0n &&
+        r.amount <= fees.protocolFee);
+}
 /**
  * True when `fees` is the SwapFeesV1 of the swap `e`: same pool, same side, the quote mint on
  * the fee side, and the same amounts as the SwapEvent reports (for a V1 swap its `tradeFee`
@@ -120,71 +188,85 @@ export function swapReservesAfter(e, rates, feesV1) {
     return after[0] < 0n || after[1] <= 0n ? null : after;
 }
 /**
- * Turns a SOL-pair SwapEvent into a trade: side, amounts, and the pool's reserves right
- * after the swap. The protocol and fund slices of the trade fee leave the pool's
- * reserves (same floor rounding as the program), so they're subtracted from the input
- * side; the LP share stays. The creator fee (charged on top of the trade fee, on the input
- * or the output side) leaves the reserves too and is reported separately. For a sell with
- * the creator fee on the SOL output, `solAmount` is what the trader received, i.e. already
- * net of that fee. Returns null for pairs without WSOL.
+ * Turns a graduation-pool SwapEvent into a trade: side, amounts, and the pool's reserves right
+ * after the swap. The side is decided by the pool's QUOTE (docs/MULTI_QUOTE.md): a buy pays
+ * the quote in and gets the token out. The quote is, in order: the swap's
+ * `SwapFeesV1.quoteMint` (set by the program on every V1 swap), `ctx.quoteMint` (the token's
+ * indexed quote, when the caller knows it), else the approved quote among the two mints by
+ * priority (SOL first, `pairQuoteMint`). The `sol*` fields of the result keep their names
+ * and hold base units of that quote (lamports for a SOL pool); `quoteMint` says which, and is
+ * absent on a SOL pool so SOL-pool events are unchanged.
+ *
+ * The protocol and fund slices of the trade fee leave the pool's reserves (same floor
+ * rounding as the program), so they're subtracted from the input side; the LP share stays.
+ * The creator fee (charged on top of the trade fee, on the input or the output side) leaves
+ * the reserves too and is reported separately. For a sell with the creator fee on the quote
+ * output, `solAmount` is what the trader received, i.e. already net of that fee. Returns null
+ * for pairs without an approved quote.
  *
  * DEEP V1 pools: pass the swap's `SwapFeesV1` as `feesV1` (`parseAmmSwapEventsWithSource`
- * pairs them). Then `rates` is not used: every fee of a V1 swap is in SOL, on a sell
+ * pairs them). Then `rates` is not used: every fee of a V1 swap is in the quote, on a sell
  * `solAmount` is net of the whole fee, `tradeFee` is the LP + DEEP parts, `protocolFee` is
  * DEEP's exact part, `fundFee` is 0, `creatorFee` is the reward part, and the DEEP and reward
- * parts leave the SOL reserves in both directions. Returns null when `feesV1` does not belong
- * to `e`. Without `feesV1` the legacy arithmetic applies unchanged, which is WRONG for a V1
- * swap: always pass it when the transaction has one.
+ * parts leave the quote reserves in both directions. Returns null when `feesV1` does not
+ * belong to `e`. Without `feesV1` the legacy arithmetic applies unchanged, which is WRONG for a
+ * V1 swap: always pass it when the transaction has one.
  */
 export function toPoolSwap(e, ctx, rates = DEEP_AMM_FEES, feesV1) {
-    const solIn = e.inputMint.equals(NATIVE_MINT);
-    const solOut = e.outputMint.equals(NATIVE_MINT);
-    if (solIn === solOut)
+    const quote = feesV1?.quoteMint ?? ctx.quoteMint ?? pairQuoteMint(e.inputMint, e.outputMint);
+    if (!quote)
+        return null;
+    const quoteIn = e.inputMint.equals(quote);
+    const quoteOut = e.outputMint.equals(quote);
+    if (quoteIn === quoteOut)
         return null;
     const after = swapReservesAfter(e, rates, feesV1);
     if (!after)
         return null; // inconsistent payload: skip
     const [inputAfter, outputAfter] = after;
+    const quoteField = quote.equals(NATIVE_MINT) ? {} : { quoteMint: quote.toBase58() };
     if (feesV1)
         return {
             name: "PoolSwap",
             pool: e.poolId.toBase58(),
-            mint: (solIn ? e.outputMint : e.inputMint).toBase58(),
+            mint: (quoteIn ? e.outputMint : e.inputMint).toBase58(),
             trader: ctx.trader,
-            isBuy: solIn,
-            solAmount: solIn ? e.inputAmount : e.outputAmount,
-            tokenAmount: solIn ? e.outputAmount : e.inputAmount,
+            isBuy: quoteIn,
+            solAmount: quoteIn ? e.inputAmount : e.outputAmount,
+            tokenAmount: quoteIn ? e.outputAmount : e.inputAmount,
             tradeFee: e.tradeFee,
             protocolFee: feesV1.protocolFee,
             fundFee: 0n,
             creatorFee: feesV1.rewardFee,
-            // a V1 pool with WSOL always has WSOL as its quote, so every part is in lamports
-            creatorFeeInSol: feesV1.quoteMint.equals(NATIVE_MINT),
+            // every part of a V1 swap is in the pool's quote, the unit of `solAmount`
+            creatorFeeInSol: true,
             feeModel: 1,
-            tradeFeeInSol: feesV1.quoteMint.equals(NATIVE_MINT),
+            tradeFeeInSol: true,
             lpFee: feesV1.lpFee,
             rewardModel: feesV1.rewardModel,
-            solReservesAfter: solIn ? inputAfter : outputAfter,
-            tokenReservesAfter: solIn ? outputAfter : inputAfter,
+            solReservesAfter: quoteIn ? inputAfter : outputAfter,
+            tokenReservesAfter: quoteIn ? outputAfter : inputAfter,
             timestamp: ctx.timestamp,
+            ...quoteField,
         };
     const cut = (rate) => (e.tradeFee * rate) / CPMM_FEE_DENOMINATOR;
     return {
         name: "PoolSwap",
         pool: e.poolId.toBase58(),
-        mint: (solIn ? e.outputMint : e.inputMint).toBase58(),
+        mint: (quoteIn ? e.outputMint : e.inputMint).toBase58(),
         trader: ctx.trader,
-        isBuy: solIn,
-        solAmount: solIn ? e.inputAmount : e.outputAmount,
-        tokenAmount: solIn ? e.outputAmount : e.inputAmount,
+        isBuy: quoteIn,
+        solAmount: quoteIn ? e.inputAmount : e.outputAmount,
+        tokenAmount: quoteIn ? e.outputAmount : e.inputAmount,
         tradeFee: e.tradeFee,
         protocolFee: cut(rates.protocolFeeRate) + cut(rates.fundFeeRate),
         fundFee: cut(rates.fundFeeRate),
         creatorFee: e.creatorFee,
-        creatorFeeInSol: e.creatorFeeOnInput ? solIn : solOut,
-        solReservesAfter: solIn ? inputAfter : outputAfter,
-        tokenReservesAfter: solIn ? outputAfter : inputAfter,
+        creatorFeeInSol: e.creatorFeeOnInput ? quoteIn : quoteOut,
+        solReservesAfter: quoteIn ? inputAfter : outputAfter,
+        tokenReservesAfter: quoteIn ? outputAfter : inputAfter,
         timestamp: ctx.timestamp,
+        ...quoteField,
     };
 }
 function base64ToBytes(s) {
@@ -219,14 +301,21 @@ export function parseAmmSwapEventsWithSource(logs, programId = DEEP_AMM_PROGRAM_
                 cpiCount = 0;
             }
             const isAmm = invoke[1] === pid;
-            // the two events of a V1 swap are emitted back to back, before any CPI
             const parent = stack[stack.length - 1];
-            if (parent)
+            // The program invoking itself is its event self-CPI (Anchor `event-cpi`, the upgraded
+            // programs): not a swap invocation, so it is neither counted as a deep-amm CPI nor
+            // allowed to end the pairing of the invocation's SwapEvent with its SwapFeesV1.
+            const selfCpi = isAmm && parent?.program === pid;
+            // the two events of a V1 swap are emitted back to back, before any CPI
+            if (parent && !selfCpi)
                 parent.last = null;
             stack.push({
                 program: invoke[1],
-                source: { topLevel, cpi: isAmm && depth > 1 ? cpiCount++ : null },
+                source: selfCpi
+                    ? parent.source
+                    : { topLevel, cpi: isAmm && depth > 1 ? cpiCount++ : null },
                 last: null,
+                swap: null,
             });
             continue;
         }
@@ -245,11 +334,15 @@ export function parseAmmSwapEventsWithSource(logs, programId = DEEP_AMM_PROGRAM_
                     const swap = { event: ev, source: top.source };
                     out.push(swap);
                     top.last = swap;
+                    top.swap = swap;
                     continue;
                 }
                 const fees = waiting ? decodeAmmSwapFeesV1(bytes) : null;
                 if (waiting && fees && swapFeesV1Match(waiting.event, fees))
                     waiting.feesV1 = fees;
+                const referral = top.swap && !top.swap.referral ? decodeAmmReferralFee(bytes) : null;
+                if (top.swap && referral && referralFeeMatch(top.swap.event, top.swap.feesV1, referral))
+                    top.swap.referral = referral;
             }
             catch {
                 // malformed payload: skip, never crash the indexer
@@ -261,5 +354,41 @@ export function parseAmmSwapEventsWithSource(logs, programId = DEEP_AMM_PROGRAM_
 /** SwapEvents emitted by `programId` itself, in log order (see parseAmmSwapEventsWithSource). */
 export function parseAmmSwapEvents(logs, programId = DEEP_AMM_PROGRAM_ID) {
     return parseAmmSwapEventsWithSource(logs, programId).map((e) => e.event);
+}
+/**
+ * `ReferralClaimed` and `ReferralApprovalChanged` events emitted by `programId` itself, in log
+ * order (the invoke stack is tracked, so another program cannot spoof them). A swap's
+ * `ReferralFee` is on its swap (`ParsedAmmSwap.referral`).
+ */
+export function parseAmmReferralEvents(logs, programId = DEEP_AMM_PROGRAM_ID) {
+    const pid = programId.toBase58();
+    const stack = [];
+    const out = [];
+    for (const line of logs) {
+        const invoke = /^Program (\w+) invoke \[(\d+)\]$/.exec(line);
+        if (invoke) {
+            stack.push(invoke[1]);
+            continue;
+        }
+        if (/^Program \w+ (success|failed)/.test(line)) {
+            stack.pop();
+            continue;
+        }
+        if (!line.startsWith("Program data: ") || stack[stack.length - 1] !== pid)
+            continue;
+        try {
+            const bytes = base64ToBytes(line.slice("Program data: ".length).trim());
+            const claimed = decodeAmmReferralClaimed(bytes);
+            if (claimed)
+                out.push({ name: "ReferralClaimed", ...claimed });
+            const approval = claimed ? null : decodeAmmReferralApprovalChanged(bytes);
+            if (approval)
+                out.push({ name: "ReferralApprovalChanged", ...approval });
+        }
+        catch {
+            // malformed payload: skip, never crash the indexer
+        }
+    }
+    return out;
 }
 //# sourceMappingURL=amm-events.js.map

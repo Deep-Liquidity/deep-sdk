@@ -209,8 +209,10 @@ export interface CpmmV1PoolTerms {
   rewardRecipient: PublicKey;
   /**
    * Holder pools only: the deep-rewards distributor of (`baseMint`, `quoteMint`). It MUST
-   * exist already (DEEP's `init_distributor`), or `initialize_v1` fails with
-   * HolderRewardsNeedDistributor (6029): the pool's reward fees have no other way out.
+   * exist already (deep-rewards `init_distributor`: DEEP's admin, or anyone for a quote with a
+   * deep-curve QuoteConfig), or `initialize_v1` fails with HolderRewardsNeedDistributor (6029)
+   * for a SOL quote / HolderRewardsNeedSolQuote (6024) for a token quote: the pool's reward
+   * fees have no other way out.
    * `initializeV1Ix` passes it as the last remaining account.
    */
   distributor?: PublicKey;
@@ -231,7 +233,10 @@ export function cpmmHolderRewardRecipient(
  * Validates a V1 pool's reward terms the way `initialize_v1` does and resolves what it
  * derives. Throws on: an unknown model; a rate that does not fit it (Standard 0, Creator /
  * Holder 1..=500 bps) or is above `maxRewardRate`; a quote that is not one of the mints or is
- * not WSOL on a WSOL pair; a Holder pool not quoted in WSOL (HolderRewardsNeedSolQuote).
+ * not WSOL on a WSOL pair. A Holder pool may be quoted in any token (multi-quote curves); the
+ * program then requires the (base, quote) distributor (`distributor` in the result), refusing
+ * with HolderRewardsNeedDistributor (6029) for a WSOL quote and HolderRewardsNeedSolQuote
+ * (6024) for any other quote when it is missing.
  */
 export function cpmmV1PoolTerms(
   a: { creator: PublicKey; mintA: PublicKey; mintB: PublicKey } & CpmmPoolRewardTerms,
@@ -250,8 +255,6 @@ export function cpmmV1PoolTerms(
   const baseMint = quoteMint.equals(mint0) ? mint1 : mint0;
   if (baseMint.equals(NATIVE_MINT))
     throw new Error("a pair with WSOL takes its fees in WSOL: quoteMint must be the WSOL mint");
-  if (rewardModel === 2 && !quoteMint.equals(NATIVE_MINT))
-    throw new Error("a Holder Rewards pool opened with initialize_v1 must be quoted in SOL");
   return {
     quoteMint,
     baseMint,
@@ -275,10 +278,10 @@ export interface InitializeV1Args extends CpmmInitializeArgs, CpmmPoolRewardTerm
  * terms its creator chooses, immutable afterwards: `rewardModel` and `rewardBps` (see
  * `CpmmPoolRewardTerms`, `cpmmV1PoolTerms`), and the quote token. The reward recipient is
  * derived by the program: the creator for a Creator pool, `cpmmHolderRewardRecipient` (the
- * holder vault of the non-quote token) for a Holder pool, which must be quoted in SOL and
- * whose (token, SOL) deep-rewards distributor must exist already
- * (HolderRewardsNeedDistributor, 6029; check `cpmmV1PoolTerms(a).distributor` on chain before
- * offering the Holder model for a token).
+ * holder vault of the non-quote token) for a Holder pool, whose (token, quote) deep-rewards
+ * distributor must exist already (HolderRewardsNeedDistributor, 6029, for a SOL quote;
+ * HolderRewardsNeedSolQuote, 6024, for a token quote; check `cpmmV1PoolTerms(a).distributor`
+ * on chain before offering the Holder model for a token).
  */
 export function initializeV1Ix(a: InitializeV1Args): TransactionInstruction {
   return initializeIx(a, cpmmV1PoolTerms(a));

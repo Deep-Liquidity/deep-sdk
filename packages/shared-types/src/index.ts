@@ -45,14 +45,33 @@ export interface TokenSummary {
   creator: string;
   createdAt: number; // unix ms
   decimals: number;
+  /**
+   * The asset the curve and its graduation pool are priced in (docs/MULTI_QUOTE.md): its mint,
+   * `SOL_QUOTE_MINT` for SOL. Every "sol" amount of this token (reserves, volume, trades,
+   * fees) is in base units of this quote, whatever the field is called. Absent on older API
+   * builds and mock data: read it as SOL (`tokenQuote`).
+   */
+  quoteMint?: string;
+  /** Decimals of `quoteMint` (9 for SOL). Absent with `quoteMint`. */
+  quoteDecimals?: number;
   lifecycle: TokenLifecycle;
-  /** Curve state, integer strings (lamports / base units). */
+  /** Curve state, integer strings (quote base units / token base units). */
   virtualSolReserves: string;
   virtualTokenReserves: string;
   realSolReserves: string;
   realTokenReserves: string;
   curveSupply: string;
+  /** Supply minted at launch (base units). Fixed: burns do not change it; see currentSupply. */
   tokenTotalSupply: string;
+  /**
+   * The mint's supply on chain now (base units): the launch supply minus every token burned
+   * since (and plus any minted, which a DEEP launch cannot do once its mint authority is
+   * renounced). Read from the mint account by the indexer on every reconciliation pass (about
+   * every 2 minutes) and kept only from a newer slot. Absent until the first read; the launch
+   * supply is exact until then. Market cap is price × this supply (supplyNow); it is never
+   * liquidity. Appended field.
+   */
+  currentSupply?: string;
   /** 24h volume in lamports. */
   volume24h: string;
   /**
@@ -104,6 +123,15 @@ export interface TokenSummary {
   curveFees?: CurveFeeSnapshot;
 }
 
+/**
+ * The supply market cap is computed with, base units: the mint's current on-chain supply
+ * (`currentSupply`, burns deducted) when the API has read it, else the launch supply, which is
+ * exact until the first burn. Never the curve or pool reserves: market cap is not liquidity.
+ */
+export function supplyNow(t: Pick<TokenSummary, "currentSupply" | "tokenTotalSupply">): bigint {
+  return BigInt(t.currentSupply ?? t.tokenTotalSupply);
+}
+
 /** The official-token record (admin API): which mint, the operator's note, when and by whom. */
 export interface OfficialToken {
   mint: string;
@@ -151,6 +179,11 @@ export interface PoolSummary {
    * graduated before deep-amm was deployed); set from the on-chain owner, never assumed.
    */
   provider: "deepswap" | "pending" | "external" | "mock";
+  /**
+   * The pool's quote (SOL_QUOTE_MINT for SOL): `solReserves`, volumes, fees and tvl are in its
+   * base units. Absent on older API builds: SOL. Appended field.
+   */
+  quoteMint?: string;
   solReserves: string;
   tokenReserves: string;
   lpSupply: string;
@@ -172,16 +205,22 @@ export interface PoolSummary {
   /** 24h trade fees that stay in the pool for LPs, lamports. */
   lpFees24h?: string;
   /**
-   * 24h protocol (+ fund) share of the trade fee, lamports: DEEP's protocol fee plus the DEEP
-   * builder's fund fee (builderFees24h). DEEP's own part is protocolFees24h - builderFees24h.
+   * 24h protocol (+ fund) share of the trade fee, lamports: DEEP's protocol fee plus the
+   * AmmConfig fund fee (fundFees24h), which is 0 under DEEP V1.
+   * Net of `referralFees24h`.
    */
   protocolFees24h?: string;
   /**
-   * 24h DEEP builder share of the trade fee (the AmmConfig fund fee, 166_667 / 1e6 of the
-   * trade fee, ~0.05% of volume), lamports. Part of protocolFees24h, never added to it.
-   * Appended field; absent from older API versions.
+   * 24h referral shares the pool's swaps paid to approved partners out of DEEP's protocol fee
+   * (docs/REFERRALS.md), lamports. Not part of protocolFees24h: fees24h = lpFees24h +
+   * protocolFees24h + referralFees24h. Appended field; "0" while no swap names a referrer.
    */
-  builderFees24h?: string;
+  referralFees24h?: string;
+  /**
+   * 24h AmmConfig fund-fee part of the trade fee, lamports (0 under DEEP V1; legacy devnet
+   * config only). Part of protocolFees24h, never added to it. Field renamed 2026-10-13.
+   */
+  fundFees24h?: string;
   /**
    * 24h creator fees, lamports: charged on top of the trade fee, so not part of fees24h,
    * lpFees24h or protocolFees24h. The pool's creator and DEEP share it when it is settled on
@@ -274,8 +313,11 @@ export interface PairFees {
 export interface PairFees24h {
   mint: string;
   lp: string;
+  /** DEEP's protocol fee, net of `referral`. */
   protocol: string;
   reward: string;
+  /** Referral shares paid out of DEEP's protocol fee (docs/REFERRALS.md); absent when none. */
+  referral?: string;
 }
 
 /**
@@ -317,6 +359,35 @@ export interface SolPrice {
 }
 
 /** GET /v1/stats: protocol-wide totals computed from indexed events. Lamports as strings. */
+/**
+ * ProtocolStats over the tokens of ONE non-SOL quote, in that quote's base units
+ * (docs/MULTI_QUOTE.md). Amounts in different assets never add up, so every lamport field of
+ * ProtocolStats counts SOL-quoted tokens only and each other quote is reported here.
+ */
+export interface QuoteStats24h {
+  quoteMint: string;
+  quoteDecimals: number;
+  tokens: number;
+  trades24h: number;
+  curveVolume24h: string;
+  poolVolume24h: string;
+  /** Net of curveReferralFees24h, like ProtocolStats.curveProtocolFees24h. */
+  curveProtocolFees24h: string;
+  curveReferralFees24h: string;
+  curveCreatorFees24h: string;
+  curveHolderFees24h: string;
+  poolLpFees24h: string;
+  /** Net of poolReferralFees24h. */
+  poolProtocolFees24h: string;
+  poolReferralFees24h: string;
+  poolCreatorFees24h: string;
+  poolRewardFees24h: string;
+  /** Σ over this quote's graduation pools of quote reserves × 2. */
+  poolTvl: string;
+  /** Σ real quote reserves held by its bonding curves that have not graduated. */
+  lockedInCurves: string;
+}
+
 export interface ProtocolStats {
   tokens: number;
   bonding: number;
@@ -328,8 +399,13 @@ export interface ProtocolStats {
   poolTrades24h: number;
   curveVolume24h: string;
   poolVolume24h: string;
-  /** Protocol fees taken by bonding-curve trades in 24h. */
+  /** DEEP's protocol fees of bonding-curve trades in 24h, net of `curveReferralFees24h`. */
   curveProtocolFees24h: string;
+  /**
+   * Referral shares curve trades paid to approved partners out of DEEP's protocol fee in 24h
+   * (docs/REFERRALS.md), lamports. Appended field; "0" while no trade names a referrer.
+   */
+  curveReferralFees24h?: string;
   /**
    * Reward fees taken by bonding-curve trades in 24h that go to token creators / to holder
    * vaults (TradeEvent.creator_fee / holder_fee), lamports. Appended fields.
@@ -337,14 +413,17 @@ export interface ProtocolStats {
   curveCreatorFees24h?: string;
   curveHolderFees24h?: string;
   poolLpFees24h: string;
-  /** DEEP's (+ fund) share of DeepSwap trade fees in 24h. Excludes its share of creator fees. */
-  poolProtocolFees24h: string;
   /**
-   * The fund (DEEP builder) part of poolProtocolFees24h, lamports. Appended field. The curve's
-   * builder share (5/70 of the curve protocol fees) is paid at sweep time, not per trade, so
-   * it is not estimated here.
+   * DEEP's (+ fund) share of DeepSwap trade fees in 24h, net of `poolReferralFees24h`. Excludes
+   * its share of creator fees.
    */
-  poolBuilderFees24h?: string;
+  poolProtocolFees24h: string;
+  /** Referral shares DeepSwap swaps paid out of DEEP's protocol fee in 24h. Appended field. */
+  poolReferralFees24h?: string;
+  /**
+   * The AmmConfig fund-fee part of poolProtocolFees24h, lamports (0 under DEEP V1). Field renamed 2026-10-13.
+   */
+  poolFundFees24h?: string;
   /**
    * DeepSwap creator fees in 24h (see PoolSummary.creatorFees24h): on top of, and not part
    * of, poolLpFees24h and poolProtocolFees24h. Undivided: the creator/DEEP split happens at
@@ -360,6 +439,12 @@ export interface ProtocolStats {
   poolTvl: string;
   /** Σ real SOL reserves held by bonding curves that have not graduated. */
   solLockedInCurves: string;
+  /**
+   * Every lamport and trade-count field above counts SOL-quoted tokens only (the token counts
+   * count every token). Tokens on another quote (DEEP, USDC, USDT) are reported here per quote
+   * mint, in that quote's base units. Absent while no token uses another quote. Appended field.
+   */
+  byQuote?: Record<string, QuoteStats24h>;
   /** unix ms when computed. */
   asOf: number;
   source: "indexer";
@@ -705,6 +790,44 @@ export interface TvlPoint {
   tvl: string;
 }
 
+/** One bucket of DEEP's activity history (GET /v1/stats/history). Lamports as strings. */
+export interface ProtocolHistoryBucket {
+  /** Bucket start, unix seconds. */
+  time: number;
+  /** Bonding-curve trades in the bucket. */
+  curveTrades: number;
+  /** DeepSwap graduation-pool swaps in the bucket. */
+  poolTrades: number;
+  /** SOL traded on bonding curves, lamports. */
+  curveVolume: string;
+  /** SOL traded in DeepSwap graduation pools, lamports. */
+  poolVolume: string;
+  /** Tokens launched (TokenCreated) in the bucket. */
+  launches: number;
+  /** Tokens graduated (Graduated) in the bucket. */
+  graduations: number;
+}
+
+/**
+ * GET /v1/stats/history?days=30: DEEP's trades, volume, launches and graduations per time
+ * bucket, exact sums of the indexed events (the same ones ProtocolStats sums over 24h).
+ *
+ * Buckets are hourly for `days` ≤ 7 and daily (UTC) otherwise, as in TvlPoint; the window is
+ * the `days` ending with the bucket that contains "now", and EVERY bucket of the window is
+ * listed, oldest first, zero when nothing happened (so `days=1` is the last 24 hours, hour by
+ * hour). Orphan trades (ones whose launch is not indexed yet) count as trades.
+ */
+export interface ProtocolHistory {
+  days: number;
+  bucketSeconds: number;
+  /** First bucket start of the window, unix seconds. */
+  from: number;
+  /** Last bucket start of the window (the bucket that contains "now"), unix seconds. */
+  to: number;
+  buckets: ProtocolHistoryBucket[];
+  source: "indexer";
+}
+
 // ───────────── creator history (the Creator page's charts) ─────────────
 
 /** A token the wallet launched, as named in its history. */
@@ -712,6 +835,12 @@ export interface CreatorHistoryToken {
   mint: string;
   symbol: string;
   name: string;
+  /**
+   * The token's quote (SOL_QUOTE_MINT for SOL): this token's bucket amounts are in its base
+   * units. Never add amounts of tokens with different quotes. Appended field.
+   */
+  quoteMint?: string;
+  quoteDecimals?: number;
 }
 
 /**
@@ -825,6 +954,17 @@ export type UpdateTokenLinksError =
 
 export * from "./stocks.js";
 export * from "./rewards.js";
+export * from "./social.js";
+export * from "./social-feed.js";
+export * from "./insights.js";
+export * from "./social-signals.js";
+export * from "./social-voice.js";
+export * from "./social-wave3.js";
+export * from "./social-extras.js";
+export * from "./token-social.js";
+export * from "./social-friends.js";
+export * from "./social-login.js";
+export * from "./social-admin.js";
 
 // ───────────── DEEP V1 fee splitter (docs/V1_FEES.md, Phase 1) ─────────────
 
@@ -1000,3 +1140,6 @@ export function isOfficialToken(cluster: string, mint: string): boolean {
   const list = OFFICIAL_TOKEN_MINTS[cluster as keyof typeof OFFICIAL_TOKEN_MINTS];
   return !!list && list.includes(mint);
 }
+export * from "./seasons.js";
+export * from "./growth.js";
+export * from "./quotes.js";

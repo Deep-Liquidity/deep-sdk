@@ -1,0 +1,309 @@
+/**
+ * DEEP Social "Signals" (docs/SOCIAL.md, section Signals): verified holder levels, copy alerts
+ * and graduation events. Served by `apps/social`; the chain facts come from the main DEEP API
+ * (`apps/api`), which reads them from its indexer and from chain. Every number is real: a level
+ * is never estimated, and a fact that could not be read is `null`, never 0.
+ *
+ * Nothing here trades: a copy alert only opens the buy screen for a token, the user always
+ * confirms, and there is no fee on alerts.
+ */
+import type { Page, ProfileCard } from "./social.js";
+import type { VoiceLiveSignal } from "./social-voice.js";
+/**
+ * Badge tiers, defined in this one place (apps/social computes them with `holderBadges`; the
+ * UI only shows them). Thresholds are part of the contract: change them here only.
+ */
+export declare const HOLDER_TIERS: {
+    /** Rank 1..10 among the token's holders. */
+    readonly top10Rank: 10;
+    /** Rank 11..100 (a top-10 holder carries "top10" only). */
+    readonly top100Rank: 100;
+    /** At least 1% of the token's total supply (basis points). */
+    readonly whaleShareBps: 100;
+    /** Held at least this many days since the first indexed buy... */
+    readonly diamondDays: 30;
+    /** ...and sold at most this share of what the wallet bought (basis points, 10% = 1000). */
+    readonly diamondMaxSoldBps: 1000;
+    /** The wallet's first buy was among the token's first N indexed trades. */
+    readonly earlyTrades: 100;
+};
+export type HolderBadge = "creator" | "top10" | "top100" | "whale" | "diamond" | "early";
+/** Display order (most significant first) with a short label and what it means. */
+export declare const HOLDER_BADGES: readonly {
+    id: HolderBadge;
+    label: string;
+    description: string;
+}[];
+/**
+ * GET {DEEP_API}/v1/tokens/:mint/holders/:wallet (main API): one wallet's position in a token,
+ * from chain (balances of every SPL token account of the mint) and the indexer (the wallet's
+ * trades). Program-owned accounts (the curve vault, DeepSwap pool vaults, the holder vault,
+ * DEEP's fee vault, the graduation payer, LP locks: any off-curve owner) and the incinerator
+ * (burn) are not holders: they are never ranked or counted. 404 for a token the indexer does
+ * not know. Amounts are base units as decimal strings; times unix ms.
+ */
+export interface HolderPosition {
+    mint: string;
+    wallet: string;
+    /** The wallet's balance over all its token accounts of the mint; null when chain was unreadable. */
+    balance: string | null;
+    /** 1-based rank among holders (largest first); null for a zero balance, an excluded owner or unknown. */
+    rank: number | null;
+    /** Holders counted for ranking (non-zero, not excluded); null when chain was unreadable. */
+    holders: number | null;
+    /** balance / total supply, basis points (floor); null when the balance is unknown. */
+    shareBps: number | null;
+    /** The wallet is a protocol or program-owned account (never ranked). */
+    excluded: boolean;
+    /** The wallet launched the token (indexer). */
+    creator: boolean;
+    /** Indexer: time of the wallet's first buy of this token, curve or DeepSwap; null when none. */
+    firstBuyAt: number | null;
+    /** Indexer: 1-based position of that buy among all the token's trades (oldest first). */
+    firstBuyTradeNumber: number | null;
+    /** Indexer: time of the wallet's latest sell, or null. */
+    lastSellAt: number | null;
+    buys: number;
+    sells: number;
+    /** Indexer: total tokens bought and sold by the wallet (base units). */
+    tokensBought: string;
+    tokensSold: string;
+    /** When the holder list was read (unix ms); null when it could not be. */
+    holdersAsOf: number | null;
+    /** Why the chain part is missing: "rpc_unavailable" | "rpc_refused" | "pending". */
+    holdersError?: string;
+    source: "indexer+chain";
+}
+/**
+ * GET /v1/tokens/:mint/holders/:wallet/level (social API, public): the verified level of a
+ * wallet in a token. Cached per (wallet, mint) for about 60 s.
+ */
+export interface HolderLevel {
+    mint: string;
+    wallet: string;
+    /** Base units; null when chain could not be read (then only indexer badges are shown). */
+    balance: string | null;
+    rank: number | null;
+    holders: number | null;
+    shareBps: number | null;
+    /** ISO time of the first indexed buy (tokens received by transfer are not seen), or null. */
+    firstAcquiredAt: string | null;
+    /** Whole days since firstAcquiredAt, or null. */
+    holdDays: number | null;
+    creator: boolean;
+    /** In HOLDER_BADGES order. Empty when the wallet holds nothing and created nothing. */
+    badges: HolderBadge[];
+    /** True when the chain part (balance, rank, share) was unavailable: badges may be incomplete. */
+    partial: boolean;
+    asOf: string;
+}
+/** The part of a level carried on a token-chat message's author (Message.author.level). */
+export interface AuthorLevel {
+    badges: HolderBadge[];
+    rank: number | null;
+    shareBps: number | null;
+}
+/** The badges a position earns at time `now` (unix ms), in HOLDER_BADGES order. */
+export declare function holderBadges(p: HolderPosition, now: number): HolderBadge[];
+/** The HolderLevel view of a position. */
+export declare function holderLevel(p: HolderPosition, now: number): HolderLevel;
+export interface CopyAlertSetting {
+    wallet: string;
+    enabled: boolean;
+    following: boolean;
+    /** The followed wallet's privacy choice; alerts are sent only when true. */
+    publicActivity: boolean;
+}
+/** Most copy alerts a follower gets per rolling hour; the rest are summed into one digest. */
+export declare const COPY_ALERTS_PER_HOUR = 30;
+/** Where a signal opens: the buy screen for the token, pre-filled (the user still confirms). */
+export interface SignalLink {
+    /** Mobile deep link, e.g. deep://trade/<mint>?side=buy */
+    app: string;
+    /** Web URL, e.g. https://<app host>/token/<mint>?side=buy */
+    web: string;
+}
+interface SignalBase {
+    id: string;
+    createdAt: string;
+    read: boolean;
+}
+/** A wallet you follow (with alerts on) bought or sold on Deep Curve or DeepSwap. */
+export interface CopyTradeSignal extends SignalBase {
+    kind: "copy-trade";
+    trader: ProfileCard;
+    mint: string;
+    symbol: string | null;
+    side: "buy" | "sell";
+    venue: "curve" | "deepswap";
+    /** Lamports, decimal string. */
+    solAmount: string;
+    /** Base units, decimal string. */
+    tokenAmount: string;
+    signature: string;
+    tradedAt: string;
+    link: SignalLink;
+    /**
+     * True when the follower's hourly limit was reached: the alert is in the list but was not
+     * pushed (a copy-digest summarises it).
+     */
+    suppressed: boolean;
+}
+/** Copy alerts held back by the hourly limit, summed. */
+export interface CopyDigestSignal extends SignalBase {
+    kind: "copy-digest";
+    count: number;
+    /** Up to 5 of the traders involved. */
+    traders: ProfileCard[];
+    /** Time span of the summed alerts. */
+    from: string;
+    to: string;
+}
+/** A Deep Curve token graduated: its curve completed and trading moved to its DeepSwap pool. */
+export interface GraduationSignal extends SignalBase {
+    kind: "graduation";
+    mint: string;
+    symbol: string | null;
+    name: string | null;
+    /** The DeepSwap pool, when the indexer knows it. */
+    pool: string | null;
+    link: SignalLink;
+    /** Set when the token's voice room was live as it graduated (watch party; social-voice.ts). */
+    voice?: {
+        live: true;
+        room: string;
+    };
+}
+/** A Deep Curve token's curve crossed NEAR_GRADUATION_DEPTH_BPS (once per token). */
+export interface NearGraduationSignal extends SignalBase {
+    kind: "near-graduation";
+    mint: string;
+    symbol: string | null;
+    name: string | null;
+    depthBps: number;
+    link: SignalLink;
+}
+export type Signal = CopyTradeSignal | CopyDigestSignal | GraduationSignal | NearGraduationSignal
+/** Voice rooms (social-voice.ts): the creator went live. */
+ | VoiceLiveSignal;
+export type SignalKind = Signal["kind"];
+/** A friend (mutual follow, publicActivity on) bought a token. */
+export interface FriendTradeSignal extends SignalBase {
+    kind: "friend-trade";
+    friend: ProfileCard;
+    mint: string;
+    symbol: string | null;
+    /** Lamports, decimal string. */
+    solAmount: string;
+    signature: string;
+    tradedAt: string;
+    link: SignalLink;
+}
+/** You moved up on the current season's traders board (seasons.ts). */
+export interface SeasonRankSignal extends SignalBase {
+    kind: "season-rank";
+    /** Season id (its Monday, YYYY-MM-DD). */
+    season: string;
+    rank: number;
+    /** The rank at the last such notice (or when first seen this season). */
+    previous: number;
+    total: number;
+    /** Opens the season board. */
+    link: SignalLink;
+}
+/** Your token's chat is busy right now (sent to the token's creator). */
+export interface ChatBusySignal extends SignalBase {
+    kind: "chat-busy";
+    mint: string;
+    symbol: string | null;
+    name: string | null;
+    /** Live messages and distinct authors in the last CHAT_BUSY_WINDOW_MS. */
+    messages: number;
+    authors: number;
+    link: SignalLink;
+}
+export type GrowthSignal = FriendTradeSignal | SeasonRankSignal | ChatBusySignal;
+export type GrowthSignalKind = GrowthSignal["kind"];
+export declare const GROWTH_SIGNAL_KINDS: readonly GrowthSignalKind[];
+/** Every signal a client that opted in (`?growth=true`) may receive. */
+export type AnySignal = Signal | GrowthSignal;
+export type AnySignalKind = AnySignal["kind"];
+/** Published to user#<wallet> for every new growth signal. */
+export interface GrowthSignalEvent {
+    type: "growth-signal";
+    signal: GrowthSignal;
+}
+/** Rate limits and thresholds of the growth signals. */
+export declare const FRIEND_TRADES_PER_HOUR = 5;
+/** A friend's buys of one token notify once per this window. */
+export declare const FRIEND_TRADE_REPEAT_MS: number;
+/** "You moved up": at least this many places, at most once per window per wallet. */
+export declare const SEASON_RANK_MIN_MOVE = 3;
+export declare const SEASON_RANK_REPEAT_MS: number;
+/** "Your token's chat is busy": this many live messages from this many people in the window. */
+export declare const CHAT_BUSY_MIN_MESSAGES = 20;
+export declare const CHAT_BUSY_MIN_AUTHORS = 5;
+export declare const CHAT_BUSY_WINDOW_MS: number;
+/** At most once per token per window. */
+export declare const CHAT_BUSY_REPEAT_MS: number;
+export type SignalPage = Page<Signal>;
+export interface TokenWatch {
+    mint: string;
+    watching: boolean;
+}
+/** Curve depth (tokens sold / curve supply) at which "near-graduation" fires, basis points. */
+export declare const NEAR_GRADUATION_DEPTH_BPS = 9000;
+/** Published to "token:<mint>" once per token (idempotent across restarts and replicas). */
+export interface GraduationEvent {
+    type: "graduation";
+    mint: string;
+    symbol: string | null;
+    pool: string | null;
+    /** ISO time the social service saw it. */
+    at: string;
+    /** Set when the token's voice room is live (a graduation watch party): join it. */
+    voice?: {
+        live: true;
+        room: string;
+    };
+}
+export interface NearGraduationEvent {
+    type: "near-graduation";
+    mint: string;
+    depthBps: number;
+    at: string;
+}
+/** Published to "user#<wallet>" for every new signal of that wallet (not for suppressed ones). */
+export interface SignalEvent {
+    type: "signal";
+    signal: Signal;
+}
+export type SignalRealtimeEvent = GraduationEvent | NearGraduationEvent | SignalEvent;
+/**
+ * GET {DEEP_API}/v1/trades/feed ?after=<cursor> ?limit=1..500 (default 200): every indexed
+ * trade, curve and DeepSwap, OLDEST first by (timestamp, signature, event index), strictly
+ * after the cursor. `cursor` is the position of the last item (pass it back as `after`), or the
+ * `after` that was sent when the page is empty. A cursor is "<unix ms>.<signature>.<index>";
+ * "<unix ms>.." starts at that time. Hidden (moderated) tokens and trades whose token is not
+ * indexed yet are left out. A trade indexed late can land before the cursor: readers re-read
+ * a short overlap and de-duplicate by signature.
+ */
+export interface FeedTrade {
+    signature: string;
+    /** Event index within the transaction. */
+    index: number;
+    mint: string;
+    symbol: string | null;
+    side: "buy" | "sell";
+    trader: string;
+    venue: "curve" | "deepswap";
+    solAmount: string;
+    tokenAmount: string;
+    /** unix ms (block time). */
+    timestamp: number;
+}
+export interface TradeFeedPage {
+    items: FeedTrade[];
+    cursor: string;
+}
+export {};

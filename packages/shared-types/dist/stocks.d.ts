@@ -31,8 +31,12 @@ export interface StockQuote {
     /** DEEP's own devnet test quote token (no value). */
     test: boolean;
 }
+export declare const STOCK_REGISTRY_DEVNET: readonly StockListing[];
+export declare const STOCK_REGISTRY_MAINNET: readonly StockListing[];
 export declare const STOCK_REGISTRY: Record<StockCluster, readonly StockListing[]>;
 /** Quote tokens stock pairs are priced in. */
+export declare const STOCK_QUOTES_DEVNET: readonly StockQuote[];
+export declare const STOCK_QUOTES_MAINNET: readonly StockQuote[];
 export declare const STOCK_QUOTES: Record<StockCluster, readonly StockQuote[]>;
 /** "devnet" | "mainnet" for a cluster name; null for localnet or anything unknown. */
 export declare function stockCluster(cluster: string): StockCluster | null;
@@ -88,5 +92,14 @@ export declare function stocksGate(a: {
     /** VITE_STOCKS_MAINNET (web) / STOCKS_MAINNET (API). */
     mainnetFlag?: string | null;
     /** Parsed release/legal-signoff.json, or null when absent. */
+    signoff?: unknown;
+}): StocksGate;
+/**
+ * `stocksGate` without its devnet branch (devnet is off here; every other cluster gets the same
+ * answer), so a mainnet bundle that calls only this one carries no devnet TEST-stock copy.
+ */
+export declare function stocksGateLive(a: {
+    cluster: string;
+    mainnetFlag?: string | null;
     signoff?: unknown;
 }): StocksGate;
