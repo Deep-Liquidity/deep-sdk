@@ -13,7 +13,7 @@ export declare const PYTH_MAX_PRICE_AGE_SECONDS = 120n;
 /**
  * The same limit in deep-curve's DEVNET build (Cargo feature `devnet`, pyth.rs
  * DEVNET_MAX_PRICE_AGE_SECONDS): Pyth refreshes the sponsored devnet account only about every
- * 5 minutes. Owner decision 2026-10-06.
+ * 5 minutes.
  */
 export declare const PYTH_DEVNET_MAX_PRICE_AGE_SECONDS = 600n;
 /**

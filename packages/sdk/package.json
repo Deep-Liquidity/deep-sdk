@@ -1,7 +1,7 @@
 {
   "name": "@deepliquidity/sdk",
-  "version": "0.2.0",
-  "description": "TypeScript client for DEEP on Solana: deep-curve (launchpad bonding curve) and DeepSwap (deep-amm) PDAs, instruction builders, account and event decoders, and the programs IDLs.",
+  "version": "0.3.1",
+  "description": "TypeScript client for DEEP on Solana: deep-curve (launchpad bonding curve) and DeepSwap (deep-amm) PDAs, instructions, account and event decoders, and the programs IDLs.",
   "license": "(MIT AND Apache-2.0)",
   "keywords": [
     "solana",
@@ -52,7 +52,7 @@
     "node": ">=22"
   },
   "dependencies": {
-    "@deepliquidity/curve-math": "^0.2.0",
+    "@deepliquidity/curve-math": "^0.3.1",
     "@noble/hashes": "^2.4.0",
     "@solana/spl-token": "^0.4.15",
     "@solana/web3.js": "^1.99.0",

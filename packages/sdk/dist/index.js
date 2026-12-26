@@ -28,8 +28,8 @@ export * from "./creator-links.js";
 export * from "./squads.js";
 export * from "./genesis.js";
 export * from "./confirm.js";
-export * from "./builder.js";
-export * from "./splitter.js";
+export * from "./error-codes.js";
+export * from "./fee-vault.js";
 export * from "./merkle.js";
 export * from "./rewards.js";
 export * from "./rewards-verify.js";
@@ -42,6 +42,9 @@ export * from "./integrator-fee.js";
 export * from "./event-cpi-accounts.js";
 export * from "./cpi-events.js";
 export * from "./quote.js";
+export * from "./start-value.js";
+export * from "./winddown.js";
+export * from "./routed.js";
 const enc = new TextEncoder();
 // ───────────── PDAs ─────────────
 export function configPda(programId = DEEP_CURVE_PROGRAM_ID) {
@@ -449,5 +452,7 @@ export function decodeConfig(data) {
         reservedBps: v3 ? v.getUint16(CONFIG_V2_SIZE + 4, true) : 0,
     };
 }
+export * from "./amount.js";
 export * from "./metadata-upload.js";
+export * from "./signed-tx-check.js";
 //# sourceMappingURL=index.js.map

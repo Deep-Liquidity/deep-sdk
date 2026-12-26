@@ -26,12 +26,29 @@ export declare const DEFAULT_LAUNCH_PARAMS: LaunchParams;
 /**
  * Multi-quote curves (docs/MULTI_QUOTE.md): the curve math is unit-agnostic. A curve quoted in
  * a token (DEEP, USDC, ...) uses the same token-side parameters and fees as `base` with the
- * quote-side virtual reserve `initialVirtualQuote` (QuoteConfig.initial_virtual_quote, quote
- * base units) in place of `initialVirtualSol`. Every `*Sol*` amount of such a curve
+ * quote-side virtual reserve `initialVirtualQuote` (`quoteStartValue` at launch, quote base
+ * units) in place of `initialVirtualSol`. Every `*Sol*` amount of such a curve
  * (reserves, `solIn`, `solOut`, fees, graduation) is then in quote base units: integer math,
  * fees rounded up and outputs down exactly as for SOL, whatever the quote's decimals.
  */
 export declare function launchParamsForQuote(base: LaunchParams, initialVirtualQuote: bigint): LaunchParams;
+/**
+ * A token curve's start may be at most this factor above or below the reference
+ * (`QuoteConfig.initial_virtual_quote`). Mirrors deep-curve `math::START_VALUE_BAND`.
+ */
+export declare const START_VALUE_BAND = 2n;
+/**
+ * The quote-side virtual reserve a token curve starts with, computed by the program at launch
+ * (docs/MULTI_QUOTE.md 8): `ceil(initialVirtualSol * solPriceX32 / 2^32)`, with `solPriceX32`
+ * the route pool's average price of a lamport in quote base units (Q32.32). Rounds UP:
+ * never below the SOL equivalent at the price given. That price is an average over up to 15 s
+ * slots, so the start can still be up to about 1.6% under the pool's true average. Mirrors
+ * deep-curve `math::quote_start_value` exactly, errors included (shared vectors: `quoteStart` in
+ * fixtures/curve-vectors.json).
+ */
+export declare function quoteStartValue(initialVirtualSol: bigint, solPriceX32: bigint): bigint;
+/** `reference / 2 <= start <= reference * 2`: outside it the program refuses the launch. */
+export declare function startValueInBand(start: bigint, reference: bigint): boolean;
 export declare function validateLaunchParams(p: LaunchParams): void;
 /**
  * deep-amm locks the first 100 LP units of a new pool: the initial liquidity

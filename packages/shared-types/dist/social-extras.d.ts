@@ -2,12 +2,13 @@
  * DEEP Social, wave 3b (docs/SOCIAL.md "Wave 3b"): prediction polls, referral links, group
  * chat extras. Same service, auth, safety rules and realtime as Phase 1 (social.ts).
  *
- * Owner defaults (2026-10-18, pending explicit decisions):
+ * Defaults:
  *  - Polls pay POINTS only. Points have no money value, cannot be bought, sold or redeemed,
  *    and no fee is charged. They exist for leaderboards and badges.
  *  - Referral links TRACK who brought whom. They pay nothing: referral payouts remain for
  *    on-chain approved partners only (docs/REFERRALS.md).
  */
+import type { QuoteScope } from "./quotes.js";
 import type { ProfileCard } from "./social.js";
 export declare const POLL_OPTIONS_MAX = 4;
 export declare const POLL_QUESTION_MAX = 120;
@@ -105,8 +106,14 @@ export interface ReferralStats {
     referred: number;
     /** Referred wallets that have traded at least once on DEEP (from the main API). */
     referredTraders: number;
-    /** Lamports traded by referred wallets on DEEP since attribution, as a decimal string. */
+    /**
+     * Lamports traded by referred wallets on DEEP since attribution, as a decimal string: trades
+     * of SOL-paired tokens only (`volumeScope`). A trade of a token on another quote (DEEP, USDC,
+     * USDT) adds nothing here and still counts its wallet in `referredTraders`.
+     */
     referredVolumeLamports: string;
+    /** "sol-pairs": what `referredVolumeLamports` covers. Appended field (2026-11-29). */
+    volumeScope?: QuoteScope;
     newest: {
         user: ProfileCard;
         at: string;
@@ -122,6 +129,7 @@ export interface ReferrerRow {
     user: ProfileCard;
     referred: number;
     referredTraders: number;
+    /** Lamports, SOL-paired tokens only (see ReferralStats.referredVolumeLamports). */
     referredVolumeLamports: string;
 }
 export interface FollowerRow {

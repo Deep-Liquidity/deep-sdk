@@ -5,7 +5,7 @@ import { type CpmmPoolState } from "./raydium-cpmm.js";
  * DEEP's DeepSwap fee policy, DEEP V1 Phase 1 (docs/V1_FEES.md): a 0.30% pool trade fee of
  * which 1/3 (`protocolFeeRate` 333_333) is DEEP's protocol fee; the LPs keep 666_667 / 1e6.
  * The protocol fee is collected only into the DEEP fee vault (`protocol_owner` is locked to
- * it), where the splitter pays the builder 10% and the configured destinations 90%. The fund
+ * it). The fund
  * fee is retired (`fundFeeRate` 0, the only value deep-amm accepts). On pools created by
  * graduation there is also a 0.30% creator fee of which half goes to the token's creator and
  * half to DEEP (booked as protocol fee, so it reaches the vault too). Rates are in millionths
@@ -143,11 +143,11 @@ export declare function createAmmConfigV1Ix(a: CreateAmmConfigV1Args): Transacti
 export declare const DEEP_AMM_CONFIG_PARAM: {
     readonly tradeFeeRate: 0;
     readonly protocolFeeRate: 1;
-    /** Locked: only DEEP_AMM_BUILDER_FUND_FEE_RATE (V1: 0) is accepted (BuilderFeeLocked otherwise). */
+    /** Locked: only 0 is accepted (V1), any other value is refused. */
     readonly fundFeeRate: 2;
     /** Locked (V1): only the DEEP fee vault, passed as `remaining` (ProtocolOwnerLocked). */
     readonly protocolOwner: 3;
-    /** Locked: only the build-time builder wallet, passed as `remaining` (BuilderFeeLocked). */
+    /** Locked at build time; any other value is refused. */
     readonly fundOwner: 4;
     readonly createPoolFee: 5;
     readonly disableCreatePool: 6;
@@ -257,7 +257,7 @@ export declare function deepAmmCollectProtocolFeeToVaultIx(a: {
 /**
  * `collect_protocol_fee_to_vault`, creating the vault's ATA first for each side that has
  * accrued fees (idempotent; `payer` funds a missing ATA's rent, ~0.002 SOL, once). The WSOL
- * side normally exists already (`initialize_splitter` creates it).
+ * side normally exists already.
  */
 export declare function deepAmmCollectProtocolFeeToVaultIxs(a: {
     payer: PublicKey;
@@ -266,55 +266,6 @@ export declare function deepAmmCollectProtocolFeeToVaultIxs(a: {
     protocolOwner: PublicKey;
     programId?: PublicKey;
 }): TransactionInstruction[];
-/**
- * deep-amm `collect_fund_fee(amount_0_requested, amount_1_requested)`: pays the accrued fund
- * fee (the DEEP builder share, 166_667 / 1e6 of every trade fee) out of the pool. Only the
- * build-time builder wallet (`deep_keys::BUILDER`, the only possible `AmmConfig.fund_owner`)
- * can sign it; the deep-amm admin no longer can. Same accounts as `collect_protocol_fee`.
- * The recipients are token accounts the signer chooses; min(requested, accrued) per side.
- */
-export declare function deepAmmCollectFundFeeIx(a: {
-    builder: PublicKey;
-    pool: PublicKey;
-    poolState: CollectFeePool;
-    recipientToken0: PublicKey;
-    recipientToken1: PublicKey;
-    amount0?: bigint;
-    amount1?: bigint;
-    programId?: PublicKey;
-}): TransactionInstruction;
-/**
- * `collect_fund_fee` into the builder's associated token accounts, created first if missing
- * (the builder pays their rent, so the wallet needs SOL). The SOL side arrives as WSOL.
- *
- * The mainnet builder wallet is a Squads v4 VAULT (a PDA): it cannot sign a transaction
- * itself. These instructions go into a Squads vault-transaction proposal of the builder's own
- * multisig, whose members approve it and whose execution signs as the vault
- * (see `builderCollectFundFeeProposal`). Nothing here sends anything.
- */
-export declare function deepAmmCollectFundFeeIxs(a: {
-    builder: PublicKey;
-    pool: PublicKey;
-    poolState: CollectFeePool;
-    programId?: PublicKey;
-}): TransactionInstruction[];
-/**
- * PRINT-ONLY proposal content for the builder's Squads vault: one `collect_fund_fee` (with
- * idempotent ATA creation) per pool that has accrued fund fees. Returns the instructions and a
- * human-readable description; the caller prints them (e.g. as a Squads TX Builder import).
- * The vault (`builder`) is the only signer and the fee payer of the ATA rent.
- */
-export declare function builderCollectFundFeeProposal(a: {
-    builder: PublicKey;
-    pools: {
-        pool: PublicKey;
-        poolState: CollectFeePool & Pick<CpmmPoolState, "fundFeesToken0" | "fundFeesToken1">;
-    }[];
-    programId?: PublicKey;
-}): {
-    instructions: TransactionInstruction[];
-    description: string;
-};
 /**
  * deep-amm `Permission` PDA of `authority`: seeds ["permission", authority]. A payer needs
  * one to call `initialize_with_permission`, the only instruction that creates a pool with
@@ -354,7 +305,7 @@ export interface InitializeWithPermissionV1Args {
     creator: PublicKey;
     /** A V1 AmmConfig (fee model 1); a legacy one is rejected (FeeModelMismatch). */
     ammConfig: PublicKey;
-    /** The pair in any order; the builder sorts it the way the program requires. */
+    /** The pair in any order; the function sorts it the way the program requires. */
     mintA: PublicKey;
     mintB: PublicKey;
     /** Owner program of each mint (SPL Token or Token-2022), read from chain. */
@@ -399,11 +350,11 @@ export interface InitializeWithPermissionV1Args {
  * V1 AmmConfig. Same accounts as `initialize_with_permission`. The pool takes every fee in
  * `quoteMint`, charges the config's side rates and, on top, its own `rewardRate`, which
  * accrues for `creator`. Only the 5% ceiling applies here, not the config's current maximum.
- * deep-curve's `graduate` is the caller for every launched token; this builder is for a
+ * deep-curve's `graduate` is the caller for every launched token; this function is for a
  * permissioned payer creating one directly. Anyone can open a V1 pool with `initializeV1Ix`.
  *
  * A Holder pool quoted in anything but SOL needs the deep-rewards distributor of (the non-quote
- * token, the quote token) to exist already (HolderRewardsNeedDistributor, 6029); the builder
+ * token, the quote token) to exist already (HolderRewardsNeedDistributor, 6029); the function
  * appends it as the last remaining account. A SOL-quoted pool needs none.
  */
 export declare function initializeWithPermissionV1Ix(a: InitializeWithPermissionV1Args): TransactionInstruction;

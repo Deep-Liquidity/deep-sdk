@@ -14,9 +14,10 @@
 
 TypeScript types for the **DEEP** public HTTP API (`/v1`): tokens, trades, candles, pools,
 DeepSwap pairs, protocol stats, TVL, stock pairs, SOL price, network and status. Types only, plus
-the `TIMEFRAMES` list.
+the `TIMEFRAMES` list and the candle timeframes (`CANDLE_TIMEFRAMES`, with the seconds ones in
+`SECOND_TIMEFRAMES`).
 
-> The DEEP programs are live on **Solana mainnet** (since 2026-10-08). Not audited.
+> The DEEP programs are live on **Solana mainnet** (since 2026-10-08).
 
 ## Install
 

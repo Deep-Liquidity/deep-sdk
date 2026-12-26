@@ -88,7 +88,7 @@ export function parseEventsFromInstructions(tx, programId = DEEP_CURVE_PROGRAM_I
     }
     return out;
 }
-/** deep-curve fee/splitter events from the CPI events, in `parseFeeEventsFromLogs` order. */
+/** deep-curve fee events from the CPI events, in `parseFeeEventsFromLogs` order. */
 export function parseFeeEventsFromInstructions(tx, programId = DEEP_CURVE_PROGRAM_ID) {
     const out = [];
     for (const { payload } of cpiEventPayloads(tx, programId)) {

@@ -1,5 +1,5 @@
 /**
- * deep-curve lifecycle/admin instruction builders: initialize_config, the timelocked
+ * deep-curve lifecycle/admin instructions: initialize_config, the timelocked
  * queue/apply/cancel_config_update,
  * withdraw_protocol_fees, claim_creator_fees, graduate.
  * Account order mirrors the `#[derive(Accounts)]` structs in programs/deep-curve/src/lib.rs
@@ -38,7 +38,8 @@ export declare function deepAmmCreatePoolFeeWaived(payer: PublicKey, mintA: Publ
 export declare function graduationPoolPda(mint: PublicKey, programId?: PublicKey): PublicKey;
 /**
  * True only for the pool deep-curve created when a token graduated: a pair of the token and
- * an approved quote (`quotes`, default every approved quote mint: SOL, DEEP, USDC, USDT)
+ * an approved quote (`quotes`, default every approved quote mint but the stocks;
+ * `EVERY_QUOTE_MINT` has those too)
  * whose address is the token's graduation PDA. Anyone can open other pools for the same pair
  * (any price, any AmmConfig), so UIs must not treat those as the token's DEEP market. Pure:
  * needs only the pool address and its two mints. A pair of two approved quotes (the DEEP
@@ -146,12 +147,10 @@ export declare function cancelConfigUpdateIx(admin: PublicKey, programId?: Publi
 _cpiEvents?: boolean): TransactionInstruction;
 /**
  * PERMISSIONLESS: moves a curve's accrued protocol fees (trade + launch) to the DEEP fee vault
- * (DEEP V1), where `distribute` pays the builder 10% and the destinations 90%. Any fee payer may
- * send it (e.g. a crank batching many curves). The vault must already be funded to its rent
- * minimum (`initializeSplitterIx`).
+ * (DEEP V1). Any fee payer may send it (e.g. a crank batching many curves). The vault must
+ * already be funded to its rent minimum.
  *
- * Breaking change (V1): the second argument is the program id again; the builder account of
- * the 5/70 build is gone.
+ * Breaking change (V1): the second argument is the program id again.
  */
 export declare function sweepProtocolFeesIx(mint: PublicKey, programId?: PublicKey, 
 /** @deprecated Ignored: the event-CPI accounts are always included. */

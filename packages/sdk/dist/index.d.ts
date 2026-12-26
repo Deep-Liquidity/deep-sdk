@@ -18,8 +18,8 @@ export * from "./creator-links.js";
 export * from "./squads.js";
 export * from "./genesis.js";
 export * from "./confirm.js";
-export * from "./builder.js";
-export * from "./splitter.js";
+export * from "./error-codes.js";
+export * from "./fee-vault.js";
 export * from "./merkle.js";
 export * from "./rewards.js";
 export * from "./rewards-verify.js";
@@ -32,6 +32,9 @@ export * from "./integrator-fee.js";
 export * from "./event-cpi-accounts.js";
 export * from "./cpi-events.js";
 export * from "./quote.js";
+export * from "./start-value.js";
+export * from "./winddown.js";
+export * from "./routed.js";
 export declare function configPda(programId?: PublicKey): PublicKey;
 /** Program-owned PDA that accrues protocol trade fees and migration fees. */
 export declare function treasuryPda(programId?: PublicKey): PublicKey;
@@ -64,7 +67,7 @@ export interface CreateTokenArgs extends CpiEventsOption {
      */
     rewardBps?: number;
     /**
-     * Optional, for a clearer error before sending: the decoded Config. With it the builder
+     * Optional, for a clearer error before sending: the decoded Config. With it the function
      * applies the two checks that depend on it, `Config.maxRewardBps` (RewardRateAboveMax,
      * 6040) and the 10% total per side with the Config's protocol rates (InvalidFee, 6009).
      */
@@ -247,4 +250,6 @@ export declare const CONFIG_SIZE: number;
 export declare function configFeeSchedule(c: ConfigAccount): FeeSchedule;
 /** Accepts v1 (213 B), v2 (215 B) and v3 (221 B) accounts. */
 export declare function decodeConfig(data: Uint8Array): ConfigAccount;
+export * from "./amount.js";
 export * from "./metadata-upload.js";
+export * from "./signed-tx-check.js";

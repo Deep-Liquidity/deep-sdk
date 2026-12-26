@@ -1,4 +1,5 @@
 import type { RewardModelId, TokenLifecycle } from "./index.js";
+import type { QuoteScope } from "./quotes.js";
 /** The windows every insight figure is given for ("7d" is used by the leaderboards only). */
 export type InsightWindowId = "all" | "30d" | "7d";
 /** What a figure covers in time. */
@@ -145,6 +146,16 @@ export interface TraderCoverage {
     indexedFrom: number | null;
     /** What is counted at all (fixed text). */
     scope: string;
+    /**
+     * "sol-pairs": every lamport figure of the response (volume, SOL in/out, realized, positions)
+     * is over tokens paired with SOL only. Appended field (2026-11-29); the behaviour is older.
+     */
+    quoteScope?: QuoteScope;
+    /**
+     * The wallet's indexed trades of tokens on another quote (DEEP, USDC, USDT) that were read and
+     * left out of every figure. They are part of `tradesRead`. Appended field.
+     */
+    otherQuoteTrades?: number;
     /**
      * Open positions whose chain balance differs from the indexed fills (tokens moved by
      * transfer, see TraderPosition.pnlPartial); they make `status` "partial". Reputation only.

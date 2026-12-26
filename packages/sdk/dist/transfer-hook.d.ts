@@ -5,9 +5,9 @@
  * appends the instruction's remaining accounts to each `TransferChecked` it makes, so a client
  * passes the hook's accounts there: the hook program, its `["extra-account-metas", mint]`
  * validation account and the extra accounts that account lists. `resolveTransferHookAccounts`
- * reads them from chain; builders take them as `hookAccounts` and append them last.
+ * reads them from chain; the instruction functions take them as `hookAccounts` and append them last.
  *
- * Mints without a hook need nothing: every builder works exactly as before without
+ * Mints without a hook need nothing: every function works exactly as before without
  * `hookAccounts`.
  */
 import { Buffer } from "buffer";

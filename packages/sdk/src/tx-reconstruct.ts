@@ -73,7 +73,7 @@ import {
 import { logsBeforeTruncation, logsTruncated } from "./log-truncation.js";
 import { curveReferralPda, decodeAmmReferralVault, decodeCurveReferral } from "./referral.js";
 import { decodeMintFacts } from "./pairs.js";
-import { feeVaultPda } from "./splitter.js";
+import { feeVaultPda } from "./fee-vault.js";
 import {
   cpmmDirection,
   cpmmFeeModel,
@@ -305,10 +305,8 @@ function sameEvent(a: object, b: object): boolean {
 const CURVE_KINDS = kindTable([
   "accept_admin",
   "apply_config_update",
-  "apply_splitter_update",
   "buy",
   "cancel_config_update",
-  "cancel_splitter_update",
   "claim_creator_fees",
   "create_token",
   "distribute",
@@ -317,12 +315,10 @@ const CURVE_KINDS = kindTable([
   "close_referral",
   "init_referral",
   "initialize_config",
-  "initialize_splitter",
   "migrate_config",
   "migrate_curve",
   "propose_admin",
   "queue_config_update",
-  "queue_splitter_update",
   "sell",
   "set_paused",
   "set_referral_approved",

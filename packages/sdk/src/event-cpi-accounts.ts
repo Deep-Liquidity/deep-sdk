@@ -8,11 +8,11 @@
  * `distribute`'s destinations).
  *
  * ALWAYS INCLUDED. The deployed programs require these accounts (an instruction without them
- * fails with Anchor's AccountNotEnoughKeys, 3005, on `event_authority`), so every builder of an
+ * fails with Anchor's AccountNotEnoughKeys, 3005, on `event_authority`), so every function for an
  * event-emitting instruction appends them and nothing can turn that off: no option, no process
  * flag, no environment variable. Which instructions take them is read from the IDL (an
  * instruction's account list ends with `event_authority`, `program`); `test/idl-accounts.test.ts`
- * holds every builder to it. Reading events needs nothing either: the decoders take CPI events
+ * holds every one of them to it. Reading events needs nothing either: the decoders take CPI events
  * whenever a transaction carries them and read the log otherwise (`cpi-events.ts`).
  */
 import { Buffer } from "buffer";
@@ -57,7 +57,7 @@ export function cpiEventsDefault(): boolean {
 }
 
 /**
- * @deprecated No builder reads a flag any more. Still parses a config value the way it did
+ * @deprecated No function reads a flag any more. Still parses a config value the way it did
  * ("1", "true", "yes" and "on", any case, mean on), for code that calls it.
  */
 export function cpiEventsFlag(value: string | boolean | undefined | null): boolean {

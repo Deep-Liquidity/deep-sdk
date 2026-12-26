@@ -2,14 +2,14 @@
  * On-chain referral share (docs/REFERRALS.md): a partner names its referral account on a
  * trade and receives a share of DEEP's OWN protocol fee (Config.referral_share_bps on the
  * curve, AmmConfig.referral_share_bps on DeepSwap V1 pools; 20% today, at most 50%). The
- * trader pays exactly the same with or without it. The referral payout is separate from the
- * fee vault's 90/10 split: only what is left of DEEP's fee reaches the vault.
+ * trader pays exactly the same with or without it. Only what is left of DEEP's fee reaches
+ * the fee vault.
  *
  * Partners create their accounts once (signed by the partner's own key), then pass
  * `referrer` to `buyIx` / `sellIx` / `cpmmSwapBaseInputIx` / `cpmmSwapBaseOutputIx`, and claim
- * whenever they like. Approved partners only (owner decision 2026-10-12): an account earns only
- * after the admin approves the partner. ONE approval covers both venues (owner decision
- * 2026-10-16): deep-curve's Config admin sets the curve `Referral.approved`
+ * whenever they like. Approved partners only: an account earns only
+ * after the admin approves the partner. ONE approval covers both venues:
+ * deep-curve's Config admin sets the curve `Referral.approved`
  * (`setCurveReferralApprovedIx`, a DEEP Pause safe transaction on mainnet), and a DeepSwap
  * referral vault earns only while its referrer's curve `Referral` is approved, so a partner
  * opens its curve referral even if it only routes pool swaps. A referral that is not usable

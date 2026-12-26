@@ -8,10 +8,10 @@
  * publishes it to the channel. Times are ISO-8601 strings, ids are opaque strings.
  */
 import type { LinkedIdentity } from "./social-login.js";
-import type { Comment, FeedEvent, Post } from "./social-feed.js";
+import type { FeedEvent, Post } from "./social-feed.js";
 import type { CircleEvent, OnlineVisibility } from "./social-friends.js";
 import type { ExtrasRealtimeEvent } from "./social-extras.js";
-import type { AuthorLevel, GrowthSignalEvent, SignalRealtimeEvent } from "./social-signals.js";
+import type { AlertSignalEvent, AuthorLevel, GrowthSignalEvent, SignalRealtimeEvent } from "./social-signals.js";
 import type { VoiceRealtimeEvent } from "./social-voice.js";
 import type { ProfileBadges, ReactionEvent, ThesisEvent } from "./social-wave3.js";
 /** Usernames: 3–20 chars, [a-z0-9_], stored lowercase, unique. */
@@ -99,7 +99,7 @@ export interface PrivacySettings {
     onlineStatus: OnlineVisibility;
 }
 /**
- * Per-kind notification opt-outs, each on by default (owner request 2026-10-22). A kind turned
+ * Per-kind notification opt-outs, each on by default. A kind turned
  * off is not produced for this account at all (no in-app signal, no push): copy alerts (the
  * per-trader bells stay as they are; this switches them all off), a friend's buy, a season rank
  * move and a busy chat on a token this account created (docs/GROWTH.md "Notifications").
@@ -119,7 +119,7 @@ export declare const NOTIFICATION_PREF_ROWS: readonly {
     label: string;
     hint: string;
 }[];
-/** A DEEP moderator's role (ADMIN_ROLES): viewer reads the queues, operator+ acts. */
+/** A DEEP moderator's role: viewer reads the queues, operator+ acts. */
 export type ModRole = "viewer" | "operator" | "admin";
 export interface Me extends Profile {
     privacy: PrivacySettings;
@@ -259,33 +259,6 @@ export interface ReportInput {
     reason: "spam" | "scam" | "abuse" | "impersonation" | "other";
     note?: string;
 }
-export type ReportAction = "dismiss" | "delete-message" | "mute-24h" | "ban";
-/**
- * One entry of the admin queue: GET /v1/admin/reports ?status=open|resolved|all ?cursor
- * → Page<AdminReport> (newest first; default status "open").
- */
-export interface AdminReport {
-    id: string;
-    target: ReportTarget;
-    reason: ReportInput["reason"];
-    note: string | null;
-    reporter: string;
-    createdAt: string;
-    status: "open" | "resolved";
-    action: ReportAction | null;
-    resolvedBy: string | null;
-    resolvedAt: string | null;
-    /** The reported message (kind "message"), as stored, including a removed one's empty body. */
-    message?: Message | null;
-    /** The reported profile (kind "profile" or "voice"), or the reported item's author. */
-    profile?: ProfileCard | null;
-    /** The reported post (kind "post"), as stored, including a removed one's empty body. */
-    post?: Post | null;
-    /** The reported comment (kind "comment"), as stored. */
-    comment?: Comment | null;
-    /** The reporter's card, when the reporter has a profile (absent on an older server). */
-    reporterProfile?: ProfileCard | null;
-}
 export interface Notification {
     id: string;
     /** "like" and "comment" (wave 3) point at a post: room "post:<id>", messageId the comment. */
@@ -337,4 +310,6 @@ export type RealtimeEvent = {
 /** Friends (social-friends.ts): someone the user follows came online, on user#*. */
  | CircleEvent
 /** Growth (social-signals.ts): growth signals on user#*, ignored by older clients. */
- | GrowthSignalEvent;
+ | GrowthSignalEvent
+/** Price alerts (social-signals.ts): alert signals on user#*, ignored by older clients. */
+ | AlertSignalEvent;

@@ -33,8 +33,7 @@ The packages are on npm: `npm install @deepliquidity/sdk @deepliquidity/curve-ma
 
 The weekly seasons, share cards and pages, community previews and invite counters are public
 reads: no key, no sign-in, except where a line says so. Every figure is the chain or DEEP's
-indexer; a card is drawn only from facts the chain confirms. Details: [SEASONS.md](SEASONS.md),
-[GROWTH.md](GROWTH.md), [SOCIAL.md](SOCIAL.md). The same list is on the docs host under
+indexer; a card is drawn only from facts the chain confirms. The same list is on the docs host under
 Developers ("Social & seasons API") and, for the main API, in `GET /v1/openapi.json`. No admin
 route is public.
 
@@ -86,7 +85,6 @@ holds for the events in recent transactions.
 | deep-curve PendingConfig                | `2pUiest4kgcheWQsD8w8r5H8wJDSZrfwWPBQF9carmBR` (exists only while a config change is queued) |
 | DEEP fee vault (`["fee_vault"]`, V1)    | `8a2XakVBzdMRJ6gMY6u8mvebzJGgbmG6nVBVPB8uwBVZ`                                               |
 | fee vault WSOL ATA (create-pool fee)    | `EcnANJ5kYr7a8LpiH4ETkSGD3r7SDdicUn9ttf5MWCir`                                               |
-| SplitterConfig (`["splitter"]`, V1)     | `DcWWvcELfMkh7xCYBgASu4RnbxLkfuFByLrCVE6vFpR4`                                               |
 | DeepSwap AmmConfig (V1, #0)             | `8UY49GiUH4jR9RkUYTCHPpuKu5WQsFaf6KCTeUxQojoS`                                               |
 | deep-rewards RewardsConfig              | `DikxkBAbVjkB3oT4Qhr7RjUFRXNDmVspXUXivY2etSer`                                               |
 | deep-amm vault/LP authority             | `9Ed3EyFMgN3q2SbAJPcPNp6aDacgRGF5RyFT7smVSn8o`                                               |
@@ -108,8 +106,6 @@ graduation AmmConfig is read from `Config.raydium_amm_config`, never hard-coded.
 | Treasury                           | deep-curve | `"treasury"`                                                | `treasuryPda()`                    |
 | PendingConfig                      | deep-curve | `"pending_config"`                                          | `pendingConfigPda()`               |
 | fee vault (V1)                     | deep-curve | `"fee_vault"`                                               | `feeVaultPda()`                    |
-| SplitterConfig (V1)                | deep-curve | `"splitter"`                                                | `splitterPda()`                    |
-| PendingSplitterUpdate (V1)         | deep-curve | `"pending_splitter"`                                        | `pendingSplitterPda()`             |
 | BondingCurve                       | deep-curve | `"curve"`, mint                                             | `curvePda(mint)`                   |
 | curve vault (token account)        | ATA        | ATA(mint, owner = BondingCurve PDA)                         | `vaultAddress(mint)`               |
 | graduation pool (PoolState)        | deep-curve | `"raydium_pool"`, mint                                      | `graduationPoolPda(mint)`          |
@@ -132,7 +128,7 @@ tell the token's official pool from any other pool someone opens for the same pa
 
 ## 4. Account layouts
 
-Some display names in these tables may differ from the IDL names.
+These tables follow the IDLs published in `@deepliquidity/sdk` (`idl/`).
 
 All offsets include the 8-byte Anchor discriminator (`sha256("account:<Name>")[0..8]`). Integers
 are little-endian; `pubkey` is 32 bytes. deep-amm's PoolState is `repr(C, packed)` (zero-copy),
@@ -255,28 +251,6 @@ Discriminator `[238, 239, 123, 238, 89, 1, 168, 253]`.
 | -----: | ------------- | ------- |
 |      0 | discriminator | [u8; 8] |
 |      8 | `bump`        | u8      |
-
-### SplitterConfig (deep_curve, 539 bytes)
-
-Discriminator `[37, 70, 66, 89, 147, 213, 59, 153]`.
-
-| offset | field                     | type             |
-| -----: | ------------------------- | ---------------- |
-|      0 | discriminator             | [u8; 8]          |
-|      8 | `bump`                    | u8               |
-|      9 | `vault_bump`              | u8               |
-|     10 | `count`                   | u8               |
-|     11 | `destinations`            | [Destination; 8] |
-|    411 | `base_total`              | u128             |
-|    427 | `fixed_share_paid_total`  | u64              |
-|    435 | `retained`                | u64              |
-|    443 | `min_distribute_lamports` | u64              |
-|    451 | `distributions`           | u64              |
-|    459 | `last_distribute_at`      | i64              |
-|    467 | `destinations_paid_total` | u64              |
-|    475 | `fixed_share_owed`        | u64              |
-
-56 bytes of `padding*` fields are not shown.
 
 ### PendingQuoteConfig (deep_curve, 102 bytes; multi-quote upgrade)
 
@@ -494,7 +468,7 @@ Instructions: the programs take two more accounts on every event-emitting instru
 `H1JgZtgMB1Dm5ztHWQBrmnWuCEyrSCiLZhpYij21GYTW`, deep-amm
 `HNCsXxbCFNMFye1NtZWdRx9NmFRYU13THGyCh1sDsdy5`) and **`program`** (the program id), both
 read-only, after the instruction's own accounts and before any remaining accounts (a trade's
-referral account, a swap's referral and transfer-hook accounts, `distribute`'s destinations).
+referral account, a swap's referral and transfer-hook accounts).
 **They are required**: an instruction sent without them fails with Anchor's
 `AccountNotEnoughKeys` (3005) on `event_authority`. The SDK functions always include them, with
 nothing to switch on (the `cpiEvents` option and `setCpiEventsDefault` of SDK 0.1.x are still
@@ -561,7 +535,7 @@ transaction of that curve or pool).
 import { PublicKey } from "@solana/web3.js";
 import { readCurveTransaction, rpcTransactionFromResponse } from "@deepliquidity/sdk";
 
-const res = await connection.getTransaction(signature, { maxSupportedTransactionVersion: 0 });
+const res = await connection.getTransaction(signature, { maxSupportedTransactionVersion: 1 });
 const read = await readCurveTransaction(rpcTransactionFromResponse(res!), signature, {
   account: async (address) => {
     const a = await connection.getAccountInfo(new PublicKey(address));
@@ -624,8 +598,8 @@ is `unreadable`:
    too and must come out identical, field for field.
 
 **Not rebuilt (the transaction is `unreadable` if the log lost them):** events of
-`claim_creator_fees`, `sweep_protocol_fees`, `sweep_holder_fees`, `distribute` and the admin
-instructions; swaps of legacy-fee pools (none exist on mainnet); swaps of a pool whose token has a
+`claim_creator_fees`, `sweep_protocol_fees`, `sweep_holder_fees`, the fee vault's payout and
+the admin instructions; swaps of legacy-fee pools (none exist on mainnet); swaps of a pool whose token has a
 Token-2022 transfer fee; a sell or a swap whose starting reserves no earlier transaction shows
 when no `previousTransaction` reader was given. These are single-instruction transactions in
 practice, far below the log limit.
@@ -727,28 +701,6 @@ Discriminator `[233, 66, 206, 184, 30, 100, 130, 85]`.
 |     40 | `amount`                                              | u64     |
 |     48 | `quote_mint` (multi-quote upgrade; default key = SOL) | pubkey  |
 
-### RevenueDistributed (deep_curve, variable length; DEEP V1)
-
-Emitted by `distribute`. Borsh, in order: `base` u64 (new revenue this round), `retained_in` u64,
-`fixed_share_amount` u64, `fixed_share_owed` u64, `fixed_share_paid_total` u64,
-`base_total` u128, `wallets` Vec<pubkey>, `amounts` Vec<u64>,
-`owed` Vec<u64>, `retained` u64, `wsol_unwrapped` u64, `timestamp` i64. Decoded by
-`parseFeeEventsFromLogs` / `decodeFeeEvent` (also `SplitterUpdated`, `SplitterUpdateQueued`,
-`SplitterUpdateCancelled`, `VaultTokensWithdrawn`).
-
-### FixedShareFeePaid (deep_curve, 64 bytes; retired)
-
-Never emitted on mainnet (pre-V1 builds only); still decoded.
-Discriminator `[177, 54, 109, 52, 55, 26, 75, 41]`.
-
-| offset | field                | type    |
-| -----: | -------------------- | ------- |
-|      0 | discriminator        | [u8; 8] |
-|      8 | `mint`               | pubkey  |
-|     40 | `base`               | u64     |
-|     48 | `fixed_share_amount` | u64     |
-|     56 | `treasury_amount`    | u64     |
-
 ### CreatorFeesClaimed (deep_curve, 80 bytes; 112 after the multi-quote upgrade)
 
 Discriminator `[189, 178, 21, 181, 171, 179, 131, 1]`.
@@ -847,6 +799,10 @@ they cannot.
 
 Emitted next to `SwapEvent` by a swap on a DEEP V1 pool (`fee_model` 1): the fee parts of that swap, all in the pool's quote token. Decoded by `decodeAmmSwapFeesV1`; `parseAmmSwapEventsWithSource` returns it as `feesV1` next to its swap.
 
+`protocol_fee` is **gross**: the whole DEEP fee the trader paid, before any referral share. On a referred swap the same transaction carries a `ReferralFee` whose `protocol_fee` is the same gross value and whose `amount` went to the referrer; the pool accrues `protocol_fee - amount` for DEEP, so DEEP's net revenue of the swap is `SwapFeesV1.protocol_fee - ReferralFee.amount` (docs/REFERRALS.md).
+
+A swap emits its events (`SwapEvent`, `SwapFeesV1`, then `ReferralFee` when referred; log lines first, then the same events as CPIs in the same order) as its last step, after the invariant check, both transfers, the referral payout and the oracle update. A failed swap emits nothing that a reader of successful transactions sees; readers must still skip transactions with `meta.err`, as the DEEP indexer does.
+
 Discriminator `[199, 3, 11, 188, 36, 121, 207, 192]`.
 
 | offset | field          | type    |
@@ -931,10 +887,11 @@ sol_out        = sol_from_curve − fee_total
 1,000 bps per side (`MAX_TOTAL_FEE_BPS`) and a reward rate at 500 bps (`MAX_REWARD_BPS`), both
 enforced on chain.
 
-### Where DEEP's fees go: the fee vault and splitter
+### Where DEEP's fees go: the fee vault
 
 None of this changes what a trader pays. Every DEEP fee lands in one deep-curve PDA, the fee
-vault `8a2X…uwBVZ`, and the permissionless `distribute` splits it:
+vault `8a2X…uwBVZ` (`feeVaultPda()`, `DEEP_FEE_VAULT`), an account of the
+deep-curve program with no private key:
 
 | Source                          | Rate (mainnet policy)             | Into the vault by                                |
 | ------------------------------- | --------------------------------- | ------------------------------------------------ |
@@ -944,11 +901,15 @@ vault `8a2X…uwBVZ`, and the permissionless `distribute` splits it:
 | DeepSwap protocol fee, V1 pools | 0.25% of a buy, 0.65% of a sell   | `collect_protocol_fee_to_vault` (anyone)         |
 | DeepSwap create-pool fee        | 0.15 SOL per pool                 | deep-amm pays it into the vault's WSOL ATA       |
 
-Everything in the vault leaves only through the permissionless `distribute`, which pays DEEP's
-recipient accounts as fixed in the program and in `SplitterConfig`. `distributeIx(…)` from
-`@deepliquidity/sdk` assembles the accounts it needs; nothing else is required from an integrator.
-`GET /v1/splitter` (DEEP API) reports the vault, the revenue distributed and the history.
-`sweepProtocolFeesIx(mint)` and `graduateIx(…)` take no recipient account.
+SOL fees sit in the vault itself; DeepSwap fees and the create-pool fee arrive in its WSOL
+account (`feeVaultWsolAta()`, `DEEP_FEE_VAULT_WSOL`), and fees of a token-quoted curve in
+`feeVaultTokenAta(mint)`. `@deepliquidity/sdk` exports these from `fee-vault.ts`, next to
+`quoteConfigPda(mint)`. The vault only receives: an integrator never passes a DEEP recipient
+account, and `sweepProtocolFeesIx(mint)` and `graduateIx(…)` take none. DEEP's own
+instructions pay the vault out to DEEP; they are not part of the published IDL or the SDK, and
+nothing is required from an integrator. The DEEP API reports the vault's balances and the totals
+paid out so far (type `FeeVaultStatus` in `@deepliquidity/shared-types`; the route is listed in
+`GET /v1/openapi.json`).
 
 ### Launch fee (`create_token`)
 
@@ -1019,18 +980,19 @@ swaps on three V1 pools, equal in every field.
 up). The SDK builds `swap_base_input` only; the accounts are the same 13 in the same order
 (see the IDL).
 
-### Referral share (coming with the next program upgrade)
+### Referral share (approved partners)
 
-Partners will also be able to earn a share of DEEP's own protocol fee on the trades they route
+Partners DEEP has approved on chain earn a share of DEEP's own protocol fee on the trades they route
 (20% today, at most 50%), at no cost to the trader, by naming their referral account on each
 trade (`referrer` on `buyIx`, `sellIx`, `cpmmSwapBaseInputIx` and `cpmmSwapBaseOutputIx`). It
-stacks with the integrator fee below. The design, accounts and rules are in
-[REFERRALS.md](REFERRALS.md). It is not live until the upgraded programs are deployed.
+stacks with the integrator fee below. A partner creates its referral accounts once with its own key;
+an account that is not approved is ignored and never fails a trade.
 
 ### Token pairs: curves quoted in DEEP
 
 A creator can launch a token against SOL or against an **approved quote asset**: DEEP first
-(USDC and USDT come later). An asset is open for launches while its `QuoteConfig` exists and
+(USDC, USDT and ZEC, bridged to Solana with 8 decimals, come later: always read the decimals
+from the `QuoteConfig` or the mint). An asset is open for launches while its `QuoteConfig` exists and
 has `launches_enabled`.
 
 What changes for an integrator:
@@ -1085,11 +1047,11 @@ deadline)` (take the quote mint, the quote vault and the trader's quote token ac
   their last field, for SOL curves too (`Pubkey::default()` = SOL; the SDK decoders are
   length-tolerant). A `TradeEvent`'s `sol_amount` is in quote base units. New events:
   `GraduationFunded { mint, quote_mint, quote_spent, lamports }`, `GradRentSwept { mint,
-lamports }`, `QuoteExcessSwept { mint, quote_mint, amount }`, `TokenRevenueDistributed`, and
+lamports }`, `QuoteExcessSwept { mint, quote_mint, amount }`, and
   `QuoteConfigUpdateQueued` / `QuoteConfigUpdated` / `QuoteConfigUpdateCancelled`.
 - **Fees:** the same rates as a SOL curve, taken in the quote asset. The launch fee stays in
-  SOL. DEEP's share lands in `ATA(quote_mint, fee vault)` and is split by
-  `distribute_token(quote_mint)` the same way as SOL. Referral shares and creator / holder
+  SOL. DEEP's share lands in `ATA(quote_mint, fee vault)` (`feeVaultTokenAta(mint)`) and is
+  paid out to DEEP from there the same way as SOL. Referral shares and creator / holder
   rewards are paid in the quote asset.
 - **Graduation:** a token-quoted curve graduates in two permissionless steps:
   `fund_graduation` swaps part of the migration fee to SOL through the quote's route pool
@@ -1099,17 +1061,24 @@ lamports }`, `QuoteExcessSwept { mint, quote_mint, amount }`, `TokenRevenueDistr
   `fundGraduationIxs`, `graduateV2Ixs` (400k compute units each). Errors: `NoTwap` (6049, the
   route pool needs two swaps at least 900 s apart within the last hour), `StaleRoutePool`
   (6056, no swap in the last hour), `MigrationFeeBelowRent` (6050), `RentSlippageAboveCap`
-  (6051). Anyone may instead send SOL to `grad_rent` to cover the rent. Leftover SOL in
+  (6051), and from the next release `RentPriceOutOfBand` (6068, the average is more than 2x away
+  from the QuoteConfig's reference; `fundGraduationIx` already passes the Config for it). Anyone may instead send SOL to `grad_rent` to cover the rent. Leftover SOL in
   `grad_rent` goes to the fee vault by `sweep_grad_rent` (refused with `GradRentInUse`, 6055,
   between completion and graduation); quote in the vault above what the curve owes goes there by
   `sweep_quote_excess`. The pool's fees are taken in the quote side (`creator_fee_on`), so a
   pool reader that follows `creator_fee_on` (the Jupiter and DFlow adapters do) needs no
   change; one that assumes the WSOL side is the quote must read `creator_fee_on` instead.
+- **Tokenized stocks as the pair (not live yet; errors 6057 to 6065 belong to it).** A stock is a
+  Token-2022 mint its issuer can pause, freeze and take back. `createTokenV2Ix` and `graduateV2Ix`
+  need `stockQuote: true`. If the issuer takes tokens out of a curve, that curve stops
+  (`InsolventCurve`, 6014). Unless it is refilled, or if it is complete and cannot graduate, it can
+  be wound down after 7 days (30 in a weak case), and holders then exit with `exitCurveIx`, every
+  token for the same amount. Before graduation `BondingCurve.pool` can hold a mark instead of a
+  pool: read it with `curvePool`.
 
 ### Charging your own fee (integrator fee)
 
-DEEP's programs take no referrer or partner argument: there is **no on-chain referral share**
-today. An app can still charge its own fee by adding a SOL transfer to **its own wallet** to the
+An app can charge its own fee by adding a SOL transfer to **its own wallet** to the
 same transaction as the trade. The SDK (0.1.3+) has the helpers:
 
 | Helper                                                     | What it does                                                                                                             |
@@ -1204,7 +1173,7 @@ DeepSwap pools (`status` bits). The buyer's token account is created by `buy` it
 ### Instruction accounts and arguments
 
 Account order and arguments from the IDLs, for the instructions whose requirements the account
-list alone does not show (the SDK functions `createTokenIx`, `graduateIxs`, `distributeIx`,
+list alone does not show (the SDK functions `createTokenIx`, `graduateIxs`,
 `initializeV1Ix`, `rewardsVetoRootIx` and `rewardsSetPausedIx` produce exactly these; for the
 multi-quote instructions `createTokenV2Ix`, `buyV2Ix`, `sellV2Ix`, `fundGraduationIxs`,
 `graduateV2Ixs`, `sweepQuoteExcessIx` and `sweepGradRentIx`). Each instruction's data starts
@@ -1270,29 +1239,9 @@ Arguments: none.
 |  24 | `event_authority`          |        |          |
 |  25 | `program`                  |        |          |
 
-#### distribute (deep_curve)
-
-Discriminator `[191, 44, 223, 207, 164, 236, 126, 61]`. Permissionless. `payer` (anyone) signs, fronts the rent of the temporary `wsol_unwrap` account when the fee vault holds WSOL and gets exactly that back in the same instruction; it pays nothing else and receives nothing else. The splitter's destinations follow as remaining accounts, writable, in config order.
-
-Arguments: none.
-
-|   # | account              | signer | writable |
-| --: | -------------------- | ------ | -------- |
-|   0 | `payer`              | yes    | yes      |
-|   1 | `splitter`           |        | yes      |
-|   2 | `fee_vault`          |        | yes      |
-|   3 | `fee_vault_wsol`     |        | yes      |
-|   4 | `wsol_unwrap`        |        | yes      |
-|   5 | `wsol_mint`          |        |          |
-|   6 | `fixed_share_wallet` |        | yes      |
-|   7 | `token_program`      |        |          |
-|   8 | `system_program`     |        |          |
-|   9 | `event_authority`    |        |          |
-|  10 | `program`            |        |          |
-
 #### create_token_v2 (deep_curve; multi-quote upgrade)
 
-Discriminator `[41, 76, 122, 154, 193, 236, 243, 14]`. Launch on an approved quote asset (multi-quote; SOL keeps `create_token`). `quote_config` is `["quote_config", quote_mint]` and must have `launches_enabled`; `quote_vault` is ATA(quote_mint, curve), created here. The launch fee is still paid in SOL (Pyth SOL/USD, `max_launch_fee_lamports`). The curve account is 236 bytes: `quote_mint` at 196, `rent_quote_spent` at 228.
+Discriminator `[41, 76, 122, 154, 193, 236, 243, 14]`. Launch on an approved quote asset (multi-quote; SOL keeps `create_token`). `quote_config` is `["quote_config", quote_mint]` and must have `launches_enabled`; `quote_vault` is ATA(quote_mint, curve), created here. The launch fee is still paid in SOL (Pyth SOL/USD, `max_launch_fee_lamports`). The curve account is 236 bytes: `quote_mint` at 196, `rent_quote_spent` at 228. Two read-only accounts follow the listed ones, in any order: `QuoteConfig.sol_route_pool` and that pool's observation account (`["observation", pool]` of deep_amm). The curve starts at `Config.initial_virtual_sol` priced by that pool's average; without a usable average, or more than 2x away from `initial_virtual_quote`, the launch fails and charges nothing (not live yet; the live program ignores both accounts). `createTokenV2Ix` appends them (`solRoutePool`).
 
 Arguments: `name` string, `symbol` string, `uri` string, `reward_model` u8, `reward_bps` u16, `max_launch_fee_lamports` u64.
 
@@ -1513,72 +1462,80 @@ Arguments: `paused` bool.
 
 ## 9. Error codes
 
-Some display names in these tables may differ from the IDL names.
+A code missing from a list is not part of the published IDL.
 
 Anchor custom errors appear as `{"InstructionError":[ix,{"Custom":<code>}]}` and in the logs as
 `Error Code: <Name>`. All three programs number from 6000, so map codes per program id.
 
 ### deep_curve errors
 
-| code | hex    | name                          | message                                                                                                                       |
-| ---: | ------ | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| 6000 | 0x1770 | Paused                        | Protocol is paused                                                                                                            |
-| 6001 | 0x1771 | Unauthorized                  | Unauthorized                                                                                                                  |
-| 6002 | 0x1772 | ZeroAmount                    | Amount must be greater than zero                                                                                              |
-| 6003 | 0x1773 | CurveComplete                 | Bonding curve is complete                                                                                                     |
-| 6004 | 0x1774 | CurveNotComplete              | Bonding curve is not complete                                                                                                 |
-| 6005 | 0x1775 | AlreadyGraduated              | Token already graduated                                                                                                       |
-| 6006 | 0x1776 | InsufficientReserves          | Insufficient curve reserves                                                                                                   |
-| 6007 | 0x1777 | SlippageExceeded              | Slippage tolerance exceeded                                                                                                   |
-| 6008 | 0x1778 | DeadlineExceeded              | Quote deadline exceeded                                                                                                       |
-| 6009 | 0x1779 | InvalidFee                    | Invalid fee configuration                                                                                                     |
-| 6010 | 0x177a | InvalidParams                 | Invalid parameters                                                                                                            |
-| 6011 | 0x177b | InvalidMetadata               | Invalid token metadata                                                                                                        |
-| 6012 | 0x177c | InvalidFeeRecipient           | Fee recipient does not match config                                                                                           |
-| 6013 | 0x177d | Overflow                      | Arithmetic overflow                                                                                                           |
-| 6014 | 0x177e | InsolventCurve                | Curve account would become insolvent                                                                                          |
-| 6015 | 0x177f | InsufficientTreasury          | Withdrawal exceeds treasury balance above rent                                                                                |
-| 6016 | 0x1780 | InvalidPool                   | Invalid AMM pool account                                                                                                      |
-| 6017 | 0x1781 | TimelockNotElapsed            | Config update timelock has not elapsed                                                                                        |
-| 6018 | 0x1782 | NoPendingConfigUpdate         | No config update is queued                                                                                                    |
-| 6019 | 0x1783 | ConfigUpdatePending           | A config update is already queued; cancel it first                                                                            |
-| 6020 | 0x1784 | ConfigUpdateExpired           | Queued config update expired; cancel and re-queue                                                                             |
-| 6021 | 0x1785 | LaunchFeeAboveCap             | Launch fee exceeds the hard cap                                                                                               |
-| 6022 | 0x1786 | PriceFeedInvalid              | Invalid Pyth price account (address, owner, layout or feed)                                                                   |
-| 6023 | 0x1787 | PriceNotFullyVerified         | Pyth price update is not fully verified                                                                                       |
-| 6024 | 0x1788 | PriceStale                    | Pyth price is stale                                                                                                           |
-| 6025 | 0x1789 | PriceNonPositive              | Pyth price is not positive                                                                                                    |
-| 6026 | 0x178a | PriceConfidenceTooWide        | Pyth price confidence interval too wide                                                                                       |
-| 6027 | 0x178b | InvalidFixedShareWallet       | The fixed-share wallet account is not the build-time wallet                                                                   |
-| 6028 | 0x178c | FixedShareWalletNotRentExempt | The fixed-share wallet would stay below rent exemption; fund it once                                                          |
-| 6029 | 0x178d | InvalidSplitterParams         | Invalid splitter parameters                                                                                                   |
-| 6030 | 0x178e | SplitterUpdatePending         | A splitter update is already queued; cancel it first                                                                          |
-| 6031 | 0x178f | NoPendingSplitterUpdate       | No splitter update is queued                                                                                                  |
-| 6032 | 0x1790 | BelowMinDistribute            | New fee-vault revenue is below the minimum distribute amount                                                                  |
-| 6033 | 0x1791 | InvalidDestination            | Destination accounts do not match the splitter config                                                                         |
-| 6034 | 0x1792 | DestinationHasOwed            | A removed destination still has owed lamports; distribute first                                                               |
-| 6035 | 0x1793 | InvalidFeeVault               | Fee vault or its WSOL account does not match this build                                                                       |
-| 6036 | 0x1794 | InvalidVaultToken             | WSOL leaves the fee vault only through distribute                                                                             |
-| 6037 | 0x1795 | InvalidRewardModel            | Reward model must be 0 (Standard), 1 (Creator) or 2 (Holder)                                                                  |
-| 6038 | 0x1796 | HolderVaultBelowRent          | Holder vault would stay below rent exemption; init its distributor or wait for more fees                                      |
-| 6039 | 0x1797 | InvalidRewardRate             | Reward rate must be 0 for Standard and 1 to 500 bps for Creator and Holder                                                    |
-| 6040 | 0x1798 | RewardRateAboveMax            | Reward rate is above the current maximum for new launches                                                                     |
-| 6041 | 0x1799 | LaunchFeeAboveMax             | Launch fee in lamports is above the creator's limit (max_launch_fee_lamports)                                                 |
-| 6042 | 0x179a | GraduationImpossible          | Parameters under which a completed curve could not graduate (no SOL or tokens left for the pool)                              |
-| 6043 | 0x179b | ReferralShareAboveCap         | Referral share is above the 50% ceiling of DEEP's protocol fee                                                                |
-| 6044 | 0x179c | WrongQuote                    | Wrong instruction for this curve's quote (SOL vs token), or the wrong quote mint                                              |
-| 6045 | 0x179d | QuoteMintNotAllowed           | Quote mint refused by the extension / issuer-control policy                                                                   |
-| 6046 | 0x179e | QuoteLaunchesDisabled         | New launches are disabled for this quote asset                                                                                |
-| 6047 | 0x179f | QuoteMintChanged              | Quote mint decimals or token program differ from its QuoteConfig                                                              |
-| 6048 | 0x17a0 | InvalidRoutePool              | Route pool is not a DeepSwap pool of this quote and WSOL                                                                      |
-| 6049 | 0x17a1 | NoTwap                        | Route pool has no TWAP window yet: it needs two swaps at least 900 s apart within the last hour (or send SOL to grad_rent)    |
-| 6050 | 0x17a2 | MigrationFeeBelowRent         | The migration fee does not cover the graduation rent swap; send SOL to grad_rent                                              |
-| 6051 | 0x17a3 | RentSlippageAboveCap          | Rent slippage bound above the cap                                                                                             |
-| 6052 | 0x17a4 | DistributorMissing            | The (token, quote) deep-rewards distributor does not exist yet                                                                |
-| 6053 | 0x17a5 | QuoteNotApproved              | Mint is not an approved quote asset (no matching QuoteConfig)                                                                 |
-| 6054 | 0x17a6 | QuoteMintSplitOnly            | An approved quote mint leaves the fee vault only through distribute_token                                                     |
-| 6055 | 0x17a7 | GradRentInUse                 | grad_rent holds this completed token curve's graduation rent (not graduated yet)                                              |
-| 6056 | 0x17a8 | StaleRoutePool                | Route pool's TWAP is stale (no swap within the last hour): it needs two swaps at least 900 s apart (or send SOL to grad_rent) |
+| code | hex    | name                     | message                                                                                                                                                 |
+| ---: | ------ | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 6000 | 0x1770 | Paused                   | Protocol is paused                                                                                                                                      |
+| 6001 | 0x1771 | Unauthorized             | Unauthorized                                                                                                                                            |
+| 6002 | 0x1772 | ZeroAmount               | Amount must be greater than zero                                                                                                                        |
+| 6003 | 0x1773 | CurveComplete            | Bonding curve is complete                                                                                                                               |
+| 6004 | 0x1774 | CurveNotComplete         | Bonding curve is not complete                                                                                                                           |
+| 6005 | 0x1775 | AlreadyGraduated         | Token already graduated                                                                                                                                 |
+| 6006 | 0x1776 | InsufficientReserves     | Insufficient curve reserves                                                                                                                             |
+| 6007 | 0x1777 | SlippageExceeded         | Slippage tolerance exceeded                                                                                                                             |
+| 6008 | 0x1778 | DeadlineExceeded         | Quote deadline exceeded                                                                                                                                 |
+| 6009 | 0x1779 | InvalidFee               | Invalid fee configuration                                                                                                                               |
+| 6010 | 0x177a | InvalidParams            | Invalid parameters                                                                                                                                      |
+| 6011 | 0x177b | InvalidMetadata          | Invalid token metadata                                                                                                                                  |
+| 6012 | 0x177c | InvalidFeeRecipient      | Fee recipient does not match config                                                                                                                     |
+| 6013 | 0x177d | Overflow                 | Arithmetic overflow                                                                                                                                     |
+| 6014 | 0x177e | InsolventCurve           | Curve account would become insolvent                                                                                                                    |
+| 6015 | 0x177f | InsufficientTreasury     | Withdrawal exceeds treasury balance above rent                                                                                                          |
+| 6016 | 0x1780 | InvalidPool              | Invalid AMM pool account                                                                                                                                |
+| 6017 | 0x1781 | TimelockNotElapsed       | Config update timelock has not elapsed                                                                                                                  |
+| 6018 | 0x1782 | NoPendingConfigUpdate    | No config update is queued                                                                                                                              |
+| 6019 | 0x1783 | ConfigUpdatePending      | A config update is already queued; cancel it first                                                                                                      |
+| 6020 | 0x1784 | ConfigUpdateExpired      | Queued config update expired; cancel and re-queue                                                                                                       |
+| 6021 | 0x1785 | LaunchFeeAboveCap        | Launch fee exceeds the hard cap                                                                                                                         |
+| 6022 | 0x1786 | PriceFeedInvalid         | Invalid Pyth price account (address, owner, layout or feed)                                                                                             |
+| 6023 | 0x1787 | PriceNotFullyVerified    | Pyth price update is not fully verified                                                                                                                 |
+| 6024 | 0x1788 | PriceStale               | Pyth price is stale                                                                                                                                     |
+| 6025 | 0x1789 | PriceNonPositive         | Pyth price is not positive                                                                                                                              |
+| 6026 | 0x178a | PriceConfidenceTooWide   | Pyth price confidence interval too wide                                                                                                                 |
+| 6032 | 0x1790 | BelowMinDistribute       | New fee-vault revenue is below the minimum distribute amount                                                                                            |
+| 6033 | 0x1791 | InvalidDestination       | (no message in the published IDL)                                                                                                                       |
+| 6034 | 0x1792 | DestinationHasOwed       | A removed destination still has owed lamports; distribute first                                                                                         |
+| 6035 | 0x1793 | InvalidFeeVault          | Fee vault or its WSOL account does not match this build                                                                                                 |
+| 6036 | 0x1794 | InvalidVaultToken        | WSOL leaves the fee vault only through distribute                                                                                                       |
+| 6037 | 0x1795 | InvalidRewardModel       | Reward model must be 0 (Standard), 1 (Creator) or 2 (Holder)                                                                                            |
+| 6038 | 0x1796 | HolderVaultBelowRent     | Holder vault would stay below rent exemption; init its distributor or wait for more fees                                                                |
+| 6039 | 0x1797 | InvalidRewardRate        | Reward rate must be 0 for Standard and 1 to 500 bps for Creator and Holder                                                                              |
+| 6040 | 0x1798 | RewardRateAboveMax       | Reward rate is above the current maximum for new launches                                                                                               |
+| 6041 | 0x1799 | LaunchFeeAboveMax        | Launch fee in lamports is above the creator's limit (max_launch_fee_lamports)                                                                           |
+| 6042 | 0x179a | GraduationImpossible     | Parameters under which a completed curve could not graduate (no SOL or tokens left for the pool)                                                        |
+| 6043 | 0x179b | ReferralShareAboveCap    | Referral share is above the 50% ceiling of DEEP's protocol fee                                                                                          |
+| 6044 | 0x179c | WrongQuote               | Wrong instruction for this curve's quote (SOL vs token), or the wrong quote mint                                                                        |
+| 6045 | 0x179d | QuoteMintNotAllowed      | Quote mint refused by the extension / issuer-control policy                                                                                             |
+| 6046 | 0x179e | QuoteLaunchesDisabled    | New launches are disabled for this quote asset                                                                                                          |
+| 6047 | 0x179f | QuoteMintChanged         | Quote mint decimals or token program differ from its QuoteConfig                                                                                        |
+| 6048 | 0x17a0 | InvalidRoutePool         | Route pool is not a DeepSwap pool of this quote and WSOL                                                                                                |
+| 6049 | 0x17a1 | NoTwap                   | Route pool has no TWAP window yet: it needs two swaps at least 900 s apart within the last hour (or send SOL to grad_rent)                              |
+| 6050 | 0x17a2 | MigrationFeeBelowRent    | The migration fee does not cover the graduation rent swap; send SOL to grad_rent                                                                        |
+| 6051 | 0x17a3 | RentSlippageAboveCap     | Rent slippage bound above the cap                                                                                                                       |
+| 6052 | 0x17a4 | DistributorMissing       | The (token, quote) deep-rewards distributor does not exist yet                                                                                          |
+| 6053 | 0x17a5 | QuoteNotApproved         | Mint is not an approved quote asset (no matching QuoteConfig)                                                                                           |
+| 6054 | 0x17a6 | QuoteMintSplitOnly       | An approved quote mint leaves the fee vault only through distribute_token                                                                               |
+| 6055 | 0x17a7 | GradRentInUse            | grad_rent holds this completed token curve's graduation rent (not graduated yet)                                                                        |
+| 6056 | 0x17a8 | StaleRoutePool           | Route pool's TWAP is stale (no swap within the last hour): it needs two swaps at least 900 s apart (or send SOL to grad_rent)                           |
+| 6057 | 0x17a9 | QuoteMintPaused          | The quote token is paused by its issuer; try again when it is resumed                                                                                   |
+| 6058 | 0x17aa | HolderRewardsUnavailable | Holder Rewards are not available for a stock pair; choose Standard or Creator Rewards                                                                   |
+| 6059 | 0x17ab | QuoteNotSupportedByAmm   | DeepSwap has no allow entry for this quote mint, so the token could not graduate                                                                        |
+| 6060 | 0x17ac | CurveWoundDown           | This curve was closed for good (wind_down_curve); holders use exit_curve                                                                                |
+| 6061 | 0x17ad | CurveNotShort            | The curve's quote vault holds everything it owes                                                                                                        |
+| 6062 | 0x17ae | ShortMarkNotReady        | The wind-down is not open: the curve must stay marked for 7 days (30 for a small shortage), with the stock not paused                                   |
+| 6063 | 0x17af | CurveNotWoundDown        | The curve is not wound down                                                                                                                             |
+| 6064 | 0x17b0 | QuoteAccountsBornFrozen  | This buy would complete the curve, but the stock's issuer freezes new accounts, so the token could not graduate; buy less                               |
+| 6065 | 0x17b1 | CurveMarked              | The curve is marked short but whole again: send clear_short_mark first                                                                                  |
+| 6066 | 0x17b2 | StartValueOutOfBand      | The quote's average price in its route pool puts the start value more than 2x away from the QuoteConfig's reference; try again later                    |
+| 6067 | 0x17b3 | RouteAccountsMissing     | Missing remaining accounts: a launch needs the QuoteConfig's sol_route_pool and its observation account, fund_graduation the Config                     |
+| 6068 | 0x17b4 | RentPriceOutOfBand       | The quote's average price in its route pool is more than 2x away from the QuoteConfig's reference: send the graduation rent to grad_rent in SOL instead |
+| 6069 | 0x17b5 | InvalidExitAccount       | The quote account to pay is frozen, or belongs to an address that cannot sign                                                                           |
 
 ### deep_amm errors
 
@@ -1600,7 +1557,6 @@ Anchor custom errors appear as `{"InstructionError":[ix,{"Custom":<code>}]}` and
 | 6013 | 0x177d | InvalidFeeModel              | Invalid fee model                                                                                          |
 | 6014 | 0x177e | NoFeeCollect                 | Fee is zero                                                                                                |
 | 6015 | 0x177f | LamportsCalculateError       | Lamports calculate error                                                                                   |
-| 6016 | 0x1780 | FixedShareFeeLocked          | The fixed-share fund fee (rate and owner) is fixed at build time                                           |
 | 6017 | 0x1781 | ProtocolOwnerLocked          | The protocol fee owner is fixed at build time (the DEEP fee vault)                                         |
 | 6018 | 0x1782 | InvalidProtocolFeeRecipient  | Protocol fees can only be collected to the DEEP fee vault's token accounts                                 |
 | 6019 | 0x1783 | FeeRateAboveCap              | Fee rates exceed the 10% hard cap                                                                          |
@@ -1615,6 +1571,8 @@ Anchor custom errors appear as `{"InstructionError":[ix,{"Custom":<code>}]}` and
 | 6028 | 0x178c | InvalidPoolStatus            | Pool status can disable deposits and swaps only; withdrawals are always enabled                            |
 | 6029 | 0x178d | HolderRewardsNeedDistributor | A Holder Rewards pool needs its deep-rewards distributor to exist first                                    |
 | 6030 | 0x178e | ReferralShareAboveCap        | Referral share is above the 50% ceiling of DEEP's protocol fee                                             |
+| 6031 | 0x178f | InvalidRewardRecipient       | A Holder Rewards pool's reward recipient must be the token's holder vault                                  |
+| 6032 | 0x1790 | DepositIntoEmptyReserve      | A reserve of this pool is empty: deposits are refused, LPs can still withdraw                              |
 
 ### deep_rewards errors
 
@@ -1710,22 +1668,22 @@ Base `https://api.deepliquidity.fun`. The OpenAPI 3.1 document is served at
 `GET /v1/openapi.json` (`cache-control: public, max-age=300`); its parameters are the API's own
 validation schemas and its response schemas are tested against real responses.
 
-| Route                                                         | What                                                       |
-| ------------------------------------------------------------- | ---------------------------------------------------------- |
-| `GET /v1/tokens`, `/v1/tokens/{mint}`                         | launches with curve state (indexed)                        |
-| `GET /v1/tokens/{mint}/trades?limit=1..500`                   | curve trades, newest first                                 |
-| `GET /v1/tokens/{mint}/candles?tf=`                           | `1m 5m 15m 1h 4h 24h 7d`, price in SOL per whole token     |
-| `GET /v1/tokens/{mint}/stats`                                 | 24h stats, holders from chain, sanitized metadata          |
-| `GET /v1/creators/{creator}/tokens`                           | a creator's launches                                       |
-| `GET /v1/creators/{creator}/history?days=1..90`               | a creator's fees earned and volume, per token and bucket   |
-| `GET /v1/traders/{wallet}/trades?limit=1..100`                | a wallet's curve and DeepSwap trades                       |
-| `GET /v1/pools`, `/v1/pools/{address}/tvl`                    | graduation pools with on-chain LP status, TVL history      |
-| `GET /v1/pairs`, `/v1/pairs/{address}`, `/trades`, `/candles` | every DeepSwap pool, any pair                              |
-| `GET /v1/stocks`                                              | tokenized stock listings (off until legal sign-off: empty) |
-| `GET /v1/stats`, `/v1/stats/tvl?days=1..90`                   | protocol totals, TVL history                               |
-| `GET /v1/stats/history?days=1..90`                            | trades, volume, launches, graduations per hour or day      |
-| `GET /v1/price/sol`, `/v1/network`, `/v1/status`              | Pyth SOL/USD, cluster info, monitors + program hash check  |
-| `GET /v1/ws` (WebSocket)                                      | `{"subscribe":"tokens"}` / `{"subscribe":"trades:<mint>"}` |
+| Route                                                         | What                                                                           |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `GET /v1/tokens`, `/v1/tokens/{mint}`                         | launches with curve state (indexed)                                            |
+| `GET /v1/tokens/{mint}/trades?limit=1..500`                   | curve trades, newest first                                                     |
+| `GET /v1/tokens/{mint}/candles?tf=&limit=1..1000`             | `1m 5m 15m 1h 4h 24h 7d` and seconds `1s 5s 15s 30s`                           |
+| `GET /v1/tokens/{mint}/stats`                                 | 24h stats, holders from chain, sanitized metadata                              |
+| `GET /v1/creators/{creator}/tokens`                           | a creator's launches                                                           |
+| `GET /v1/creators/{creator}/history?days=1..90`               | a creator's fees earned and volume, per token and bucket                       |
+| `GET /v1/traders/{wallet}/trades?limit=1..100`                | a wallet's curve and DeepSwap trades                                           |
+| `GET /v1/pools`, `/v1/pools/{address}/tvl`                    | graduation pools with on-chain LP status, TVL history                          |
+| `GET /v1/pairs`, `/v1/pairs/{address}`, `/trades`, `/candles` | every DeepSwap pool, any pair                                                  |
+| `GET /v1/stocks`                                              | tokenized stock listings (empty while off; 451 where stocks are not available) |
+| `GET /v1/stats`, `/v1/stats/tvl?days=1..90`                   | protocol totals, TVL history                                                   |
+| `GET /v1/stats/history?days=1..90`                            | trades, volume, launches, graduations per hour or day                          |
+| `GET /v1/price/sol`, `/v1/network`, `/v1/status`              | Pyth SOL/USD, cluster info, monitors + program hash check                      |
+| `GET /v1/ws` (WebSocket)                                      | `{"subscribe":"tokens"}` / `{"subscribe":"trades:<mint>"}`                     |
 
 Rate limits (per client IP): **300 requests per minute** by default; `/v1/tokens/{mint}/stats` and `/v1/pools/{address}/tvl` **120 per minute**;
 `POST /v1/metadata` 10 per minute; `POST /v1/reports` 5 per minute; `POST /v1/launch/mint`
@@ -1738,6 +1696,40 @@ WebSocket: 20 topics per connection, 4,096-byte client messages; messages are
 `{"topic": "...", "data": TokenSummary | Trade}`. Browser CORS is limited to DEEP's own sites on
 the hosted API: call it from a server. Amounts are decimal strings of integers. The API is a
 convenience; build transactions from chain reads.
+
+**Candles.** `GET /v1/tokens/{mint}/candles` and `GET /v1/pairs/{address}/candles` return
+`Candle[]`, oldest first: `time` (bucket start, unix seconds), `open`, `high`, `low`, `close`,
+`volume`. A token's price is in its own pair asset per whole token and its volume in whole units
+of that asset (SOL for a SOL pair, DEEP for a DEEP pair); a pair's price is token1 per whole
+token0 and its volume is in token1. A candle is built from the spot price right after each
+trade; a bucket without a trade is left out, and a candle opens at the previous candle's close
+(the first one of a response at its own first price). `tf` is required; `limit` keeps the newest
+candles (1 to 1000).
+
+| `tf`                     | Reaches back | Default `limit` | Cached for |
+| ------------------------ | ------------ | --------------- | ---------- |
+| `1m 5m 15m 1h 4h 24h 7d` | 1000 buckets | 1000            | 2 to 4 s   |
+| `1s`                     | 1 hour       | 300             | 1 s        |
+| `5s`                     | 4 hours      | 300             | 1 s        |
+| `15s`                    | 8 hours      | 300             | 2 s        |
+| `30s`                    | 12 hours     | 300             | 2 s        |
+
+A seconds series is for the recent past only: it is built from the trades of its window, and of
+those the newest 5,000 (when that cap cuts, the oldest candle it would have split is dropped, so
+every candle served is complete). No trade in the window gives `[]`: use a minute timeframe for
+older history. Trades of one second are ordered by slot, then event index.
+
+**Live candles.** The data of a `trades:<mint>` frame is a `LiveTrade`: the `Trade` plus `price`
+(the spot price right after it, the same number the candles are built from; absent while the
+token's creation is not indexed yet), `slot` and `index`. To move the forming candle of any
+timeframe: `bucket = floor(timestamp / 1000 / bucketSeconds) * bucketSeconds` (`timestamp` is the
+block time in ms, always a whole second); in the current bucket raise `high` / lower `low` to
+`price`, set `close = price` and add `solAmount / 10^quoteDecimals` to the volume (`solAmount`
+is in base units of the pair asset, `quoteDecimals` is on the `TokenSummary`, 9 for SOL); a new
+bucket opens at the previous close. When two frames share a bucket, the one with the higher
+`(slot, index)` sets the close. Replace what you drew with the next candles response. The topic
+carries a token's curve trades and the swaps of its graduation pool; other DeepSwap pools have no
+live topic, so poll `/v1/pairs/{address}/candles`.
 
 ### Holder Rewards (deep-rewards)
 
@@ -1792,9 +1784,7 @@ a claim built from them verifies.
 `claimable` = cumulative − `ClaimStatus.claimed` read on chain (null when the read fails).
 An API key raises every route's limit by its tier (section 12).
 
-**No public devnet API.** `https://api.deepliquidity.fun` serves mainnet only, and DEEP runs no
-public devnet host. To test against devnet, run the API yourself
-(`SOLANA_CLUSTER=devnet pnpm --filter @deepliquidity/api dev`) or read the chain directly.
+`https://api.deepliquidity.fun` serves mainnet only.
 
 ## 13. Differences from pump.fun and from Raydium CPMM
 

@@ -75,7 +75,7 @@ export interface CpmmInitializeArgs {
   creator: PublicKey;
   /** The AmmConfig the pool belongs to (fee rates, create-pool fee). */
   ammConfig: PublicKey;
-  /** The pair in any order; the builder sorts it the way the program requires. */
+  /** The pair in any order; the function sorts it the way the program requires. */
   mintA: PublicKey;
   mintB: PublicKey;
   /** Owner program of each mint (SPL Token or Token-2022), read from chain. */

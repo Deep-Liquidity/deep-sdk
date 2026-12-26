@@ -201,6 +201,43 @@ const DECODERS = {
         quoteMint: r.pubkey(),
         amount: r.u64(),
     }),
+    CurveMarkedShort: (r) => ({
+        name: "CurveMarkedShort",
+        mint: r.pubkey(),
+        quoteMint: r.pubkey(),
+        owed: r.u64(),
+        held: r.u64(),
+        windDownAt: r.i64(),
+        kind: r.u8(),
+    }),
+    CurveWoundDown: (r) => ({
+        name: "CurveWoundDown",
+        mint: r.pubkey(),
+        quoteMint: r.pubkey(),
+        owed: r.u64(),
+        held: r.u64(),
+        holdersPool: r.u64(),
+        supply: r.u64(),
+    }),
+    CurveExited: (r) => ({
+        name: "CurveExited",
+        mint: r.pubkey(),
+        quoteMint: r.pubkey(),
+        user: r.pubkey(),
+        tokens: r.u64(),
+        quoteOut: r.u64(),
+        holdersPool: r.u64(),
+        supply: r.u64(),
+        solOut: r.u64(),
+    }),
+    WoundDownSettled: (r) => ({
+        name: "WoundDownSettled",
+        mint: r.pubkey(),
+        quoteMint: r.pubkey(),
+        held: r.u64(),
+        holdersPool: r.u64(),
+        toFeeVault: r.u64(),
+    }),
     ReferralQuoteClaimed: (r) => ({
         name: "ReferralQuoteClaimed",
         referrer: r.pubkey(),
@@ -267,12 +304,6 @@ const FEE_DISC = {
     LaunchFeeCharged: hex(discriminator("event", "LaunchFeeCharged")),
     ProtocolFeesSwept: hex(discriminator("event", "ProtocolFeesSwept")),
     HolderFeesSwept: hex(discriminator("event", "HolderFeesSwept")),
-    BuilderFeePaid: hex(discriminator("event", "BuilderFeePaid")),
-    RevenueDistributed: hex(discriminator("event", "RevenueDistributed")),
-    TokenRevenueDistributed: hex(discriminator("event", "TokenRevenueDistributed")),
-    SplitterUpdated: hex(discriminator("event", "SplitterUpdated")),
-    SplitterUpdateQueued: hex(discriminator("event", "SplitterUpdateQueued")),
-    SplitterUpdateCancelled: hex(discriminator("event", "SplitterUpdateCancelled")),
     VaultTokensWithdrawn: hex(discriminator("event", "VaultTokensWithdrawn")),
 };
 /** Sequential Borsh reader over an event payload (after the discriminator). */
@@ -330,7 +361,7 @@ function borsh(b) {
     };
     return r;
 }
-/** Decode a deep-curve fee/splitter event payload (with discriminator), else null. */
+/** Decode a deep-curve fee event payload (with discriminator), else null. */
 export function decodeFeeEvent(data) {
     if (data.length < 8)
         return null;
@@ -373,85 +404,13 @@ export function decodeFeeEvent(data) {
             ...(b.length >= 104 ? { quoteMint: pk(72) } : {}),
         };
     }
-    if (d === FEE_DISC.BuilderFeePaid) {
-        if (b.length < 56)
-            throw new RangeError("event data truncated");
-        return {
-            name: "BuilderFeePaid",
-            mint: pk(0),
-            base: v.getBigUint64(32, true),
-            builderAmount: v.getBigUint64(40, true),
-            treasuryAmount: v.getBigUint64(48, true),
-        };
-    }
-    if (d === FEE_DISC.RevenueDistributed) {
-        const r = borsh(b);
-        return {
-            name: "RevenueDistributed",
-            base: r.u64(),
-            retainedIn: r.u64(),
-            builderAmount: r.u64(),
-            builderOwed: r.u64(),
-            builderPaidTotal: r.u64(),
-            baseTotal: r.u128(),
-            wallets: r.vec(r.pk),
-            amounts: r.vec(r.u64),
-            owed: r.vec(r.u64),
-            retained: r.u64(),
-            wsolUnwrapped: r.u64(),
-            timestamp: r.i64(),
-        };
-    }
-    if (d === FEE_DISC.TokenRevenueDistributed) {
-        const r = borsh(b);
-        return {
-            name: "TokenRevenueDistributed",
-            mint: r.pk(),
-            base: r.u64(),
-            retainedIn: r.u64(),
-            builderAmount: r.u64(),
-            builderPaidTotal: r.u64(),
-            baseTotal: r.u128(),
-            wallets: r.vec(r.pk),
-            amounts: r.vec(r.u64),
-            retained: r.u64(),
-            timestamp: r.i64(),
-            ...(r.remaining() >= 8 ? { builderOwed: r.u64() } : {}),
-        };
-    }
-    if (d === FEE_DISC.SplitterUpdated) {
-        const r = borsh(b);
-        return {
-            name: "SplitterUpdated",
-            wallets: r.vec(r.pk),
-            bps: r.vec(r.u16),
-            minDistributeLamports: r.u64(),
-        };
-    }
-    if (d === FEE_DISC.SplitterUpdateQueued) {
-        const r = borsh(b);
-        const eta = r.i64();
-        const queuedAt = r.i64();
-        const dests = r.vec(() => ({ wallet: r.pk(), bps: r.u16() }));
-        return {
-            name: "SplitterUpdateQueued",
-            eta,
-            queuedAt,
-            wallets: dests.map((x) => x.wallet),
-            bps: dests.map((x) => x.bps),
-            minDistributeLamports: r.u64(),
-        };
-    }
-    if (d === FEE_DISC.SplitterUpdateCancelled) {
-        return { name: "SplitterUpdateCancelled", eta: borsh(b).i64() };
-    }
     if (d === FEE_DISC.VaultTokensWithdrawn) {
         const r = borsh(b);
         return { name: "VaultTokensWithdrawn", mint: r.pk(), recipient: r.pk(), amount: r.u64() };
     }
     return null;
 }
-/** deep-curve fee/splitter events emitted by `programId` itself (same spoofing rules). */
+/** deep-curve fee events emitted by `programId` itself (same spoofing rules). */
 export function parseFeeEventsFromLogs(logs, programId = DEEP_CURVE_PROGRAM_ID) {
     const pid = programId.toBase58();
     const stack = [];

@@ -8,6 +8,7 @@
  * strings on the social API and unix ms on the main API, as in the rest of each contract.
  */
 import type { TraderPosition, TraderReputation } from "./insights.js";
+import type { QuoteScope } from "./quotes.js";
 import type { Page, ProfileCard } from "./social.js";
 
 // ── Theses (apps/social) ────────────────────────────────────────────────────────────────
@@ -62,9 +63,25 @@ export interface ThesisEvent {
 // Realtime: {type: "reaction", ...} on token:<mint> (a trade, or a message in that token's
 // chat), on dm:<id> (a DM message) or on post:<id> (a post).
 
-/** The eight emoji a reaction may carry; anything else is 400 invalid_emoji. */
-export const REACTION_EMOJIS = ["🔥", "🚀", "💎", "🐳", "😂", "👀", "🫡", "💀"] as const;
+/**
+ * The eight emoji a reaction may carry; anything else is 400 invalid_emoji. Each is one code
+ * point from Unicode 6–9 with no variation selector or ZWJ, so every system font has it (🫡,
+ * Unicode 14, drew as an empty box on Windows 10 and older phones and was replaced by 💯).
+ */
+export const REACTION_EMOJIS = ["🔥", "🚀", "💎", "🐳", "😂", "👀", "💯", "💀"] as const;
 export type ReactionEmoji = (typeof REACTION_EMOJIS)[number];
+
+/**
+ * Emoji the picker used to offer → what they are now. The server still accepts an old one
+ * (from a client built before the change) and stores and answers the new one.
+ */
+export const LEGACY_REACTION_EMOJIS: Readonly<Record<string, ReactionEmoji>> = { "🫡": "💯" };
+
+/** The current emoji for `e` (a legacy one mapped), or null when it is not a reaction emoji. */
+export function normalizeReactionEmoji(e: string): ReactionEmoji | null {
+  if ((REACTION_EMOJIS as readonly string[]).includes(e)) return e as ReactionEmoji;
+  return LEGACY_REACTION_EMOJIS[e] ?? null;
+}
 
 export const REACTION_LOOKUP_MAX = 50;
 
@@ -311,7 +328,10 @@ export interface TraderLeaderboardEntry {
   winRateBps: number | null;
   /** Σ SOL out − Σ SOL in of the closed positions, lamports, signed. */
   realized: string;
-  /** Trades in the window and their SOL volume (buys gross, sells net, as recorded). */
+  /**
+   * Trades in the window and their SOL volume, lamports (buys gross, sells net, as recorded):
+   * trades of SOL-paired tokens only (LeaderboardCoverage.quoteScope).
+   */
   trades: number;
   volume: string;
   tokensTraded: number;
@@ -333,6 +353,17 @@ export interface LeaderboardCoverage {
   /** Fills folded in total. */
   fillsRead: number;
   scope: string;
+  /**
+   * "sol-pairs": `realized`, `volume`, `trades`, `tokensTraded` and the win/loss counts of every
+   * entry are over tokens paired with SOL only; a trade of a token on another quote (DEEP, USDC,
+   * USDT) is in none of them. Appended field (2026-11-29).
+   */
+  quoteScope?: QuoteScope;
+  /**
+   * Fills of tokens on another quote that were read and left out, over all scanned wallets
+   * (part of `fillsRead`). Absent on a snapshot computed before 2026-11-29.
+   */
+  otherQuoteFills?: number;
 }
 
 export interface TraderLeaderboard {

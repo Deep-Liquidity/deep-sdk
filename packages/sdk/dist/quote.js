@@ -1,12 +1,12 @@
 /**
  * Multi-quote curves (docs/MULTI_QUOTE.md): a curve quoted in an approved SPL token (DEEP
- * first) instead of native SOL. Builders for the token-quote instructions of deep-curve
+ * first) instead of native SOL. Functions for the token-quote instructions of deep-curve
  * (`programs/deep-curve/src/quote.rs`), the QuoteConfig decoder and the PDAs.
  *
  * SOL curves keep their instructions (`createTokenIx`, `buyIx`, …) unchanged. A token-quoted
- * curve uses the `*V2` builders here; the program refuses the other kind (`WrongQuote`).
+ * curve uses the `*V2` functions here; the program refuses the other kind (`WrongQuote`).
  * `decodeBondingCurve(data).quoteMint` tells which one a curve is. Like every event-emitting
- * builder, these always include the two event-CPI accounts (`event-cpi-accounts.ts`).
+ * instruction, these always include the two event-CPI accounts (`event-cpi-accounts.ts`).
  */
 import { Buffer } from "buffer";
 import { ASSOCIATED_TOKEN_PROGRAM_ID, ExtensionType, getAccountLen, getAccountTypeOfMintType, getAssociatedTokenAddressSync, getExtensionTypes, NATIVE_MINT, TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID, unpackMint, } from "@solana/spl-token";
@@ -16,9 +16,10 @@ import { eventCpiMetas } from "./event-cpi-accounts.js";
 import { PYTH_SOL_USD_PRICE_UPDATE } from "./pyth.js";
 import { curveReferralPda } from "./referral.js";
 import { DEEP_REWARDS_PROGRAM_ID, distributorPda, holderVaultPda } from "./rewards.js";
-import { feeVaultPda, feeVaultWsolAta, quoteConfigPda } from "./splitter.js";
+import { feeVaultPda, feeVaultWsolAta, quoteConfigPda } from "./fee-vault.js";
 import { cpmmAuthority, cpmmLpMint, cpmmObservation, cpmmVault, DEEP_AMM_PROGRAM_ID, sortMints, } from "./raydium-cpmm.js";
-import { deepAmmPermissionPda } from "./deep-amm.js";
+import { cpmmMintSupported } from "./cpmm-token2022.js";
+import { deepAmmPermissionPda, deepAmmSupportMintPda } from "./deep-amm.js";
 import { graduationPayerPda, graduationPoolPda, rewardRecipientAddress } from "./lifecycle.js";
 const enc = new TextEncoder();
 const pda = (seeds, programId) => PublicKey.findProgramAddressSync(seeds, programId)[0];
@@ -70,8 +71,8 @@ export const QUOTE_CONFIG_OFFSETS = {
     maxRentSlippageBps: 116,
     issuerControlledOk: 118,
 };
-/** `QuoteConfig.issuer_controlled_ok` levels. */
-export const ISSUER_CONTROL = { None: 0, Freeze: 1, Full: 2 };
+/** `QuoteConfig.issuer_controlled_ok` levels (3: a tokenized stock, docs/MULTI_QUOTE.md). */
+export const ISSUER_CONTROL = { None: 0, Freeze: 1, Full: 2, Stock: 3 };
 /** deep-curve error codes of the token-quote graduation path (custom program error numbers). */
 export const QUOTE_GRADUATION_ERRORS = {
     /**
@@ -96,6 +97,11 @@ export const QUOTE_GRADUATION_ERRORS = {
      * a second swap at least 900 s later gives a window again (or top up grad_rent in SOL).
      */
     StaleRoutePool: 6056,
+    /**
+     * The route pool's average is more than 2x away from `QuoteConfig.initial_virtual_quote`
+     * (`route_price_in_band`): send the rent to grad_rent in SOL.
+     */
+    RentPriceOutOfBand: 6068,
 };
 /** Program cap of `QuoteConfig.max_rent_slippage_bps` (10%). */
 export const MAX_RENT_SLIPPAGE_BPS = 1_000;
@@ -137,7 +143,7 @@ export function curveRentQuoteSpent(data) {
 // ───────────── PDAs ─────────────
 const curvePdaOf = (mint, pid) => pda([enc.encode("curve"), mint.toBytes()], pid);
 const configPdaOf = (pid) => pda([enc.encode("config")], pid);
-/** `["quote_config", quoteMint]`: one definition, in splitter.ts (re-exported here). */
+/** `["quote_config", quoteMint]`: one definition, in fee-vault.ts (re-exported here). */
 export { quoteConfigPda };
 export function pendingQuoteConfigPda(quoteMint, programId = DEEP_CURVE_PROGRAM_ID) {
     return pda([enc.encode("pending_quote_config"), quoteMint.toBytes()], programId);
@@ -170,7 +176,8 @@ export function graduationRentSizes(quoteMint, quoteMintAccount) {
         }, TOKEN_2022_PROGRAM_ID);
         const exts = getExtensionTypes(m.tlvData)
             .map(getAccountTypeOfMintType)
-            .filter((t) => t !== ExtensionType.Uninitialized);
+            // a confidential balance is opt-in: Token-2022 does not make room for it at creation
+            .filter((t) => t !== ExtensionType.Uninitialized && t !== ExtensionType.ConfidentialTransferAccount);
         quoteVault = getAccountLen(exts);
         quoteAta = getAccountLen(exts.includes(ExtensionType.ImmutableOwner) ? exts : [...exts, ExtensionType.ImmutableOwner]);
     }
@@ -265,7 +272,12 @@ export function decodePendingQuoteConfig(data) {
         },
     };
 }
-/** ADMIN, no timelock: first creation of a quote's QuoteConfig (owner decision 2026-11-24). */
+/**
+ * deep-amm's allow entry of the quote mint, read-only. The program needs it for a mint with
+ * extensions deep-amm does not take by itself, and ignores it otherwise (it may not exist).
+ */
+const ammEntry = (quoteMint, cpSwapProgramId) => meta(deepAmmSupportMintPda(quoteMint, cpSwapProgramId));
+/** ADMIN, no timelock: first creation of a quote's QuoteConfig. */
 export function createQuoteConfigIx(admin, quoteMint, params, programId = DEEP_CURVE_PROGRAM_ID, 
 /** @deprecated Ignored: the event-CPI accounts are always included. */
 _cpiEvents) {
@@ -279,6 +291,7 @@ _cpiEvents) {
             meta(params.solRoutePool),
             meta(SystemProgram.programId),
             ...eventCpiMetas(programId),
+            ammEntry(quoteMint),
         ],
         data: ixData("create_quote_config", encodeQuoteParams(params)),
     });
@@ -298,6 +311,7 @@ _cpiEvents) {
             meta(params.solRoutePool),
             meta(SystemProgram.programId),
             ...eventCpiMetas(programId),
+            ammEntry(quoteMint),
         ],
         data: ixData("queue_quote_config_update", encodeQuoteParams(params)),
     });
@@ -315,6 +329,7 @@ _cpiEvents) {
             meta(pendingQuoteConfigPda(quoteMint, programId), true),
             meta(solRoutePool),
             ...eventCpiMetas(programId),
+            ammEntry(quoteMint),
         ],
         data: ixData("apply_quote_config_update"),
     });
@@ -359,6 +374,11 @@ export function createTokenV2Ix(a) {
             meta(SystemProgram.programId),
             meta(SYSVAR_RENT_PUBKEY),
             ...eventCpiMetas(pid),
+            meta(a.solRoutePool),
+            meta(cpmmObservation(a.cpSwapProgramId ?? DEEP_AMM_PROGRAM_ID, a.solRoutePool)),
+            ...((a.stockQuote ?? qtp.equals(TOKEN_2022_PROGRAM_ID))
+                ? [ammEntry(a.quoteMint, a.cpSwapProgramId)]
+                : []),
         ],
         data: ixData("create_token_v2", str(a.name), str(a.symbol), str(a.uri), Buffer.from([a.rewardModel ?? 0]), u16le(a.rewardBps ?? 0), u64le(a.maxLaunchFeeLamports)),
     });
@@ -524,7 +544,11 @@ export function decodeRoutePool(pool, data, quoteMint) {
         observation: pk(296),
     };
 }
-/** PERMISSIONLESS: buys a completed token curve's graduation rent (send before `graduateV2Ix`). */
+/**
+ * PERMISSIONLESS: buys a completed token curve's graduation rent (send before `graduateV2Ix`).
+ * The last account is the Config: the program checks the route pool's average against it
+ * (`RentPriceOutOfBand`). When this fails, SOL sent to `gradRentPda` pays instead.
+ */
 export function fundGraduationIx(a) {
     const pid = a.programId ?? DEEP_CURVE_PROGRAM_ID;
     const qtp = a.quoteTokenProgram ?? TOKEN_PROGRAM_ID;
@@ -554,6 +578,7 @@ export function fundGraduationIx(a) {
             meta(ASSOCIATED_TOKEN_PROGRAM_ID),
             meta(SystemProgram.programId),
             ...eventCpiMetas(pid),
+            meta(configPdaOf(pid)),
         ],
         data: ixData("fund_graduation"),
     });
@@ -589,6 +614,22 @@ _cpiEvents) {
             ...eventCpiMetas(programId),
         ],
         data: ixData("sweep_grad_rent"),
+    });
+}
+/**
+ * Whether deep-amm opens a pool with this mint only with its allow entry (`is_supported_mint`):
+ * never for SPL Token, and for Token-2022 only when it carries an extension deep-amm does not take
+ * by itself.
+ */
+export function quoteNeedsAmmEntry(mint, account) {
+    if (!account.owner.equals(TOKEN_2022_PROGRAM_ID))
+        return false;
+    const data = Buffer.from(account.data);
+    const m = unpackMint(mint, { ...account, data }, TOKEN_2022_PROGRAM_ID);
+    return !cpmmMintSupported({
+        tokenProgram: TOKEN_2022_PROGRAM_ID,
+        extensions: getExtensionTypes(m.tlvData),
+        supportMintInitialized: false,
     });
 }
 /** PERMISSIONLESS `graduate_v2` (no signer). A Holder token appends its (mint, quote) distributor. */
@@ -642,6 +683,7 @@ export function graduateV2Ix(a) {
             meta(SystemProgram.programId),
             ...eventCpiMetas(pid),
             ...(rewardModel === 2 ? [meta(distributorPda(a.mint, a.quoteMint, rp))] : []),
+            ...((a.stockQuote ?? qtp.equals(TOKEN_2022_PROGRAM_ID)) ? [ammEntry(a.quoteMint, cp)] : []),
         ],
         data: ixData("graduate_v2"),
     });
@@ -654,5 +696,23 @@ export function graduateV2Ixs(a) {
         ComputeBudgetProgram.setComputeUnitLimit({ units: GRADUATE_V2_COMPUTE_UNITS }),
         graduateV2Ix(a),
     ];
+}
+/**
+ * What every `graduate_v2` of one quote names, whatever the token: the contents of the lookup
+ * table DEEP keeps for a Token-2022 quote (docs/MULTI_QUOTE.md "The graduation lookup table").
+ * deep-curve itself is left out: a transaction must name the program it calls directly.
+ */
+export function graduationTableAddresses(a) {
+    const pid = a.programId ?? DEEP_CURVE_PROGRAM_ID;
+    const of = (n) => {
+        const key = new PublicKey(new Uint8Array(32).fill(n));
+        return graduateV2Ix({ ...a, mint: key, creator: key, rewardModel: 2, stockQuote: true }).keys;
+    };
+    const other = new Set(of(2).map((k) => k.pubkey.toBase58()));
+    const shared = of(1).flatMap(({ pubkey }) => {
+        const k = pubkey.toBase58();
+        return other.has(k) && !pubkey.equals(pid) ? [k] : [];
+    });
+    return [...new Set(shared)].map((k) => new PublicKey(k));
 }
 //# sourceMappingURL=quote.js.map

@@ -1,7 +1,8 @@
 /**
  * Approved quote assets (docs/MULTI_QUOTE.md): what a DEEP token's curve and graduation pool
- * can be priced in. SOL (WSOL on a pool) is the built-in quote; DEEP, USDC and USDT are the
- * approved token quotes on mainnet; devnet has SOL only.
+ * can be priced in. SOL (WSOL on a pool) is the built-in quote; DEEP, USDC, USDT,
+ * ZEC (bridged, 8 decimals) are the listed token quotes on mainnet; devnet has SOL only. Tokenized
+ * stocks are not in it.
  *
  * Mirror of `QUOTE_ASSETS` in @deepliquidity/shared-types (this published package cannot depend on
  * it); apps/api/test/quote-registry.test.ts keeps the two in agreement. Listing a mint here
@@ -18,6 +19,7 @@ export const DEEP_QUOTE_MINTS: Readonly<Record<"mainnet-beta" | "devnet", readon
     new PublicKey("DpyVL7crxmDAgKuCZ6heGVkPzGAWyx7fkRDRrASadeep"), // DEEP
     new PublicKey("EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"), // USDC
     new PublicKey("Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB"), // USDT
+    new PublicKey("A7bdiYdS5GjqGFtxf17ppRHtDKPkkRqbKtR27dxvQXaS"), // ZEC (OmniBridge)
   ],
   devnet: [NATIVE_MINT],
 };

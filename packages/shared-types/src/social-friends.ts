@@ -1,7 +1,6 @@
 /**
- * Friends layer (owner request 2026-10-19, modelled on gomo): "friends" are mutual follows,
- * the wallets the signed-in user follows that follow them back (owner decision 2026-10-22). Their positions in a token (token page "Friends" tab), their trades
- * on the chart ("Friends" toggle), and who of them is online now ("Your circle").
+ * Friends layer: "friends" are mutual follows, the wallets the signed-in user follows that
+ * follow them back. Their positions in a token (token page "Friends" tab), their trades on the chart ("Friends" toggle), and who of them is online now ("Your circle").
  *
  * Privacy: a friend's trades and holdings are shown only when that friend's
  * `publicActivity` is on; online status only when their `onlineStatus` is "followers" (the

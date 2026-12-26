@@ -136,10 +136,17 @@ export interface CopyTradeSignal extends SignalBase {
     symbol: string | null;
     side: "buy" | "sell";
     venue: "curve" | "deepswap";
-    /** Lamports, decimal string. */
+    /**
+     * The quote-side amount in base units of `quoteMint`, decimal string: lamports on a
+     * SOL-quoted token (the field name is kept for older clients).
+     */
     solAmount: string;
     /** Base units, decimal string. */
     tokenAmount: string;
+    /** The token's quote mint (wrapped SOL for SOL). Absent on older alerts: SOL. */
+    quoteMint?: string;
+    /** Decimals of `quoteMint`. Absent: 9 (SOL). */
+    quoteDecimals?: number;
     signature: string;
     tradedAt: string;
     link: SignalLink;
@@ -193,8 +200,18 @@ export interface FriendTradeSignal extends SignalBase {
     friend: ProfileCard;
     mint: string;
     symbol: string | null;
-    /** Lamports, decimal string. */
+    /**
+     * What the buy paid, in base units of `quoteMint`, decimal string: lamports on a SOL-quoted
+     * token, DEEP base units on a DEEP pair (the field name is kept for older clients).
+     */
     solAmount: string;
+    /**
+     * The token's quote mint (wrapped SOL for SOL), from the trade feed. Appended 2026-11-29;
+     * absent on signals stored before it: read as SOL unless the token itself says otherwise.
+     */
+    quoteMint?: string;
+    /** Decimals of `quoteMint`. Absent: 9 (SOL). */
+    quoteDecimals?: number;
     signature: string;
     tradedAt: string;
     link: SignalLink;
@@ -225,8 +242,34 @@ export interface ChatBusySignal extends SignalBase {
 export type GrowthSignal = FriendTradeSignal | SeasonRankSignal | ChatBusySignal;
 export type GrowthSignalKind = GrowthSignal["kind"];
 export declare const GROWTH_SIGNAL_KINDS: readonly GrowthSignalKind[];
-/** Every signal a client that opted in (`?growth=true`) may receive. */
-export type AnySignal = Signal | GrowthSignal;
+/** A price alert you set fired: the token's spot price reached your target. */
+export interface PriceAlertSignal extends SignalBase {
+    kind: "price-alert";
+    alertId: string;
+    mint: string;
+    symbol: string | null;
+    direction: "above" | "below";
+    /** The target and the spot price that fired it: one whole token in the quote asset. */
+    target: string;
+    price: string;
+    quoteMint: string;
+    quoteDecimals: number;
+    /** Opens the token page (no trade is pre-filled). */
+    link: SignalLink;
+}
+export type AlertSignal = PriceAlertSignal;
+export type AlertSignalKind = AlertSignal["kind"];
+export declare const ALERT_SIGNAL_KINDS: readonly AlertSignalKind[];
+/** Published to user#<wallet> for every new alert signal. */
+export interface AlertSignalEvent {
+    type: "alert-signal";
+    signal: AlertSignal;
+}
+/**
+ * Every signal a client that opted in may receive (`?growth=true` for the growth kinds,
+ * `?alerts=true` for the alert kinds).
+ */
+export type AnySignal = Signal | GrowthSignal | AlertSignal;
 export type AnySignalKind = AnySignal["kind"];
 /** Published to user#<wallet> for every new growth signal. */
 export interface GrowthSignalEvent {
@@ -297,10 +340,22 @@ export interface FeedTrade {
     side: "buy" | "sell";
     trader: string;
     venue: "curve" | "deepswap";
+    /**
+     * The trade's quote-side amount, in base units of `quoteMint` (lamports only on a SOL-quoted
+     * token; DEEP base units on a DEEP pair). The name is kept for older readers.
+     */
     solAmount: string;
     tokenAmount: string;
     /** unix ms (block time). */
     timestamp: number;
+    /**
+     * The token's quote mint (docs/MULTI_QUOTE.md): wrapped SOL
+     * (So11111111111111111111111111111111111111112) on a SOL-quoted token. Optional so a reader
+     * keeps working against an API that predates it; absent means SOL.
+     */
+    quoteMint?: string;
+    /** Decimals of `quoteMint` (9 for SOL). Absent: 9 (SOL). */
+    quoteDecimals?: number;
 }
 export interface TradeFeedPage {
     items: FeedTrade[];

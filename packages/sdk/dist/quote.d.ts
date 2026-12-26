@@ -1,6 +1,6 @@
-import { PublicKey, TransactionInstruction } from "@solana/web3.js";
+import { PublicKey, TransactionInstruction, type AccountInfo } from "@solana/web3.js";
 import { type CpiEventsOption } from "./event-cpi-accounts.js";
-import { quoteConfigPda } from "./splitter.js";
+import { quoteConfigPda } from "./fee-vault.js";
 /** BondingCurve v4 (token-quoted curves only): v3 (196 B) + quote_mint + rent_quote_spent. */
 export declare const BONDING_CURVE_V4_SIZE = 236;
 export declare const BONDING_CURVE_QUOTE_MINT_OFFSET = 196;
@@ -19,11 +19,12 @@ export declare const QUOTE_CONFIG_OFFSETS: {
     readonly maxRentSlippageBps: 116;
     readonly issuerControlledOk: 118;
 };
-/** `QuoteConfig.issuer_controlled_ok` levels. */
+/** `QuoteConfig.issuer_controlled_ok` levels (3: a tokenized stock, docs/MULTI_QUOTE.md). */
 export declare const ISSUER_CONTROL: {
     readonly None: 0;
     readonly Freeze: 1;
     readonly Full: 2;
+    readonly Stock: 3;
 };
 /** deep-curve error codes of the token-quote graduation path (custom program error numbers). */
 export declare const QUOTE_GRADUATION_ERRORS: {
@@ -49,6 +50,11 @@ export declare const QUOTE_GRADUATION_ERRORS: {
      * a second swap at least 900 s later gives a window again (or top up grad_rent in SOL).
      */
     readonly StaleRoutePool: 6056;
+    /**
+     * The route pool's average is more than 2x away from `QuoteConfig.initial_virtual_quote`
+     * (`route_price_in_band`): send the rent to grad_rent in SOL.
+     */
+    readonly RentPriceOutOfBand: 6068;
 };
 /** Program cap of `QuoteConfig.max_rent_slippage_bps` (10%). */
 export declare const MAX_RENT_SLIPPAGE_BPS = 1000;
@@ -69,7 +75,7 @@ export declare function decodeQuoteConfig(data: Uint8Array): QuoteConfigAccount;
 export declare function curveQuoteMint(data: Uint8Array): PublicKey;
 /** Quote units `fund_graduation` already took out of a token curve's migration fee. */
 export declare function curveRentQuoteSpent(data: Uint8Array): bigint;
-/** `["quote_config", quoteMint]`: one definition, in splitter.ts (re-exported here). */
+/** `["quote_config", quoteMint]`: one definition, in fee-vault.ts (re-exported here). */
 export { quoteConfigPda };
 export declare function pendingQuoteConfigPda(quoteMint: PublicKey, programId?: PublicKey): PublicKey;
 /** Per-curve PDA holding the SOL `fund_graduation` bought for the graduation rent. */
@@ -129,7 +135,7 @@ export interface PendingQuoteConfigAccount {
 }
 /** Decodes the single queued change of a QuoteConfig (`["pending_quote_config", mint]`). */
 export declare function decodePendingQuoteConfig(data: Uint8Array): PendingQuoteConfigAccount;
-/** ADMIN, no timelock: first creation of a quote's QuoteConfig (owner decision 2026-11-24). */
+/** ADMIN, no timelock: first creation of a quote's QuoteConfig. */
 export declare function createQuoteConfigIx(admin: PublicKey, quoteMint: PublicKey, params: QuoteConfigParamsArgs, programId?: PublicKey, 
 /** @deprecated Ignored: the event-CPI accounts are always included. */
 _cpiEvents?: boolean): TransactionInstruction;
@@ -156,6 +162,20 @@ export interface CreateTokenV2Args extends CpiEventsOption {
     rewardBps?: number;
     /** The launch fee is still SOL (Pyth SOL/USD), paid straight to the fee vault. */
     maxLaunchFeeLamports: bigint;
+    /**
+     * `QuoteConfig.solRoutePool`: the program prices the curve's start with this pool's average
+     * (docs/MULTI_QUOTE.md 8). It and its observation account are appended, read-only; without
+     * them the launch fails (`RouteAccountsMissing`). A program from before that change ignores
+     * both.
+     */
+    solRoutePool: PublicKey;
+    /**
+     * Appends deep-amm's allow entry for the mint. A stock, or a mint with extensions deep-amm does
+     * not take by itself, cannot launch without it (`QuoteNotSupportedByAmm`). Default: for every
+     * Token-2022 quote.
+     */
+    stockQuote?: boolean;
+    cpSwapProgramId?: PublicKey;
     programId?: PublicKey;
 }
 export declare function createTokenV2Ix(a: CreateTokenV2Args): TransactionInstruction;
@@ -230,7 +250,11 @@ export declare function decodeRoutePool(pool: PublicKey, data: Uint8Array, quote
     wsolVault: PublicKey;
     observation: PublicKey;
 };
-/** PERMISSIONLESS: buys a completed token curve's graduation rent (send before `graduateV2Ix`). */
+/**
+ * PERMISSIONLESS: buys a completed token curve's graduation rent (send before `graduateV2Ix`).
+ * The last account is the Config: the program checks the route pool's average against it
+ * (`RentPriceOutOfBand`). When this fails, SOL sent to `gradRentPda` pays instead.
+ */
 export declare function fundGraduationIx(a: QuoteCurveArgs & {
     payer: PublicKey;
     route: RoutePoolAccounts;
@@ -259,10 +283,30 @@ export interface GraduateV2Args extends QuoteCurveArgs {
     rewardsProgramId?: PublicKey;
     cpSwapProgramId?: PublicKey;
     createPoolFeeReceiver?: PublicKey;
+    /**
+     * Appends deep-amm's allow entry for the mint; default: for every Token-2022 quote. Pass
+     * `quoteNeedsAmmEntry(quoteMint, account)` to leave it out where deep-amm takes the mint by
+     * itself. A Holder token with the entry does not fit a legacy transaction: send a v0 one with a
+     * lookup table (`graduationTableAddresses`). With an active transfer hook add its accounts too
+     * (`withHookAccounts`).
+     */
+    stockQuote?: boolean;
 }
+/**
+ * Whether deep-amm opens a pool with this mint only with its allow entry (`is_supported_mint`):
+ * never for SPL Token, and for Token-2022 only when it carries an extension deep-amm does not take
+ * by itself.
+ */
+export declare function quoteNeedsAmmEntry(mint: PublicKey, account: AccountInfo<Uint8Array>): boolean;
 /** PERMISSIONLESS `graduate_v2` (no signer). A Holder token appends its (mint, quote) distributor. */
 export declare function graduateV2Ix(a: GraduateV2Args): TransactionInstruction;
 /** Compute units for `graduate_v2` (same budget as `graduate`). */
 export declare const GRADUATE_V2_COMPUTE_UNITS = 400000;
 /** graduate_v2 plus the compute budget it needs. Send `fundGraduationIx` in an earlier transaction. */
 export declare function graduateV2Ixs(a: GraduateV2Args): TransactionInstruction[];
+/**
+ * What every `graduate_v2` of one quote names, whatever the token: the contents of the lookup
+ * table DEEP keeps for a Token-2022 quote (docs/MULTI_QUOTE.md "The graduation lookup table").
+ * deep-curve itself is left out: a transaction must name the program it calls directly.
+ */
+export declare function graduationTableAddresses(a: Omit<GraduateV2Args, "mint" | "creator" | "rewardModel" | "stockQuote">): PublicKey[];

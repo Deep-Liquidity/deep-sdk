@@ -29,6 +29,7 @@ import {
   type AmmTxRead,
   type ChainReader,
   type CurveTxRead,
+  MAX_SUPPORTED_TX_VERSION,
 } from "@deepliquidity/sdk";
 
 export function args<T extends NonNullable<ParseArgsConfig["options"]>>(options: T) {
@@ -147,7 +148,7 @@ export function chainReader(conn: Connection): ChainReader {
         if (ok) {
           const tx = await conn.getTransaction(ok.signature, {
             commitment: "confirmed",
-            maxSupportedTransactionVersion: 0,
+            maxSupportedTransactionVersion: MAX_SUPPORTED_TX_VERSION,
           });
           // listed but not served yet: a failed read, never "no earlier transaction"
           if (!tx) throw new Error(`transaction ${ok.signature} is not available yet`);
@@ -185,7 +186,7 @@ export async function readDeepTransaction(
 ): Promise<DeepTxRead | null> {
   const res = await conn.getTransaction(signature, {
     commitment: "confirmed",
-    maxSupportedTransactionVersion: 0,
+    maxSupportedTransactionVersion: MAX_SUPPORTED_TX_VERSION,
   });
   if (!res) throw new Error(`transaction ${signature} is not available (yet)`);
   if (res.meta?.err) return null;

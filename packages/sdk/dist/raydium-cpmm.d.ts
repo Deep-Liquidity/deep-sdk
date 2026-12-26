@@ -15,8 +15,8 @@ export declare const DEEP_AMM_PROGRAM_ID: PublicKey;
 /**
  * deep-amm's create-pool-fee WSOL account is fixed at BUILD time
  * (DEEP_AMM_CREATE_POOL_FEE_RECEIVER). DEEP V1: on every cluster it is the DEEP fee vault's
- * WSOL ATA (`feeVaultWsolAta()` in splitter.ts), so the create-pool fee is DEEP revenue that
- * goes through the splitter (builder 10%). Builds before V1 used the fee owner's WSOL ATA.
+ * WSOL ATA (`feeVaultWsolAta()`), so the create-pool fee is DEEP revenue like every other
+ * fee. Builds before V1 used the fee owner's WSOL ATA.
  */
 export declare const DEEP_AMM_CREATE_POOL_FEE_RECEIVER: {
     devnet: PublicKey | null;

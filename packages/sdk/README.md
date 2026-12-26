@@ -17,7 +17,7 @@ TypeScript client for **DEEP** on Solana: the **deep-curve** launchpad (bonding 
 functions, account and event decoders, integer quotes that match the programs exactly, and the
 programs' Anchor IDLs.
 
-> **Status.** The programs are live on **Solana mainnet** (since 2026-10-08). Not audited.
+> **Status.** The programs are live on **Solana mainnet** (since 2026-10-08).
 > Nothing in this package sends transactions by itself.
 
 The full integration guide (account layouts with offsets, events, fee maths, error codes,
@@ -33,6 +33,24 @@ npm install @deepliquidity/sdk @deepliquidity/curve-math @solana/web3.js
 
 ESM only, with TypeScript declarations. Works in Node ≥ 22 and in browser bundles: the package
 imports `Buffer` from the `buffer` package and never relies on a global `Buffer`.
+
+## Upgrading from 0.2 to 0.3
+
+0.3.1 works with the programs live today and with the next deep-curve release. Update before that
+release: with 0.2.0, launches on a token pair and the graduation of a token-pair curve stop then.
+SOL launches, every buy, sell and swap, and claims keep working with 0.2.0.
+
+The one change you have to make is for launches on a token pair:
+
+```ts
+const quote = decodeQuoteConfig((await conn.getAccountInfo(quoteConfigPda(quoteMint)))!.data);
+createTokenV2Ix({ ...launch, quoteMint, solRoutePool: quote.solRoutePool }); // new, required
+```
+
+The new release prices the start of such a curve with that pool's average price, so a launch can
+also be refused when the pool has not traded enough: `launchStartValue` tells before you send. The
+[CHANGELOG](https://github.com/Deep-Liquidity/deep-sdk/blob/main/packages/sdk/CHANGELOG.md) has the
+full list, the new error codes and what left `@deepliquidity/shared-types`.
 
 ## Program ids
 
@@ -72,11 +90,15 @@ const tx = new Transaction().add(
 
 ## Charging your own fee
 
-DEEP has no on-chain referral share. To charge an app fee, add a SOL transfer to your own wallet
+To charge an app fee, add a SOL transfer to your own wallet
 in the same transaction as the trade: `quoteBuyWithIntegratorFee` / `quoteSellWithIntegratorFee`
 give the amounts and breakdown, `integratorFeeIx` builds the transfer (0–10%, rounded up).
 Show the fee to the user; DEEP's own fees still apply. See the integration guide, "Charging your
 own fee".
+
+**Referral share.** An approved partner earns a share of DEEP's own protocol fee on the trades it
+routes (20% today, at most 50%), at no cost to the trader: pass `referrer` to the buy, sell and swap
+functions. It stacks with an app fee.
 
 ## Launching from your own launchpad: logo and metadata
 
@@ -158,7 +180,7 @@ fees and rules as SOL, taken in that asset; the launch fee stays in SOL.
 - Read a token's pair before formatting any amount: `decodeBondingCurve(data).quoteMint`
   (`PublicKey.default` or absent = SOL). On a token-quoted curve the reserve fields and every
   fee counter are in the quote's base units (DEEP has 6 decimals), not lamports.
-- A token-quoted curve has its own instructions: `createTokenV2Ix({ ..., quoteMint })`,
+- A token-quoted curve has its own instructions: `createTokenV2Ix({ ..., quoteMint, solRoutePool })`,
   `buyV2Ix({ user, mint, quoteMint, amount, minOut, deadline })` and `sellV2Ix(...)` (amounts
   in quote base units). A SOL curve keeps `createTokenIx`, `buyIx` and `sellIx`, unchanged; the
   wrong pair of instructions fails with `WrongQuote` (6044).
@@ -197,7 +219,7 @@ const reader: ChainReader = {
     return a ? { data: a.data, owner: a.owner.toBase58() } : null;
   },
 };
-const res = await conn.getTransaction(signature, { maxSupportedTransactionVersion: 0 });
+const res = await conn.getTransaction(signature, { maxSupportedTransactionVersion: 1 });
 if (res && !res.meta?.err) {
   const tx = rpcTransactionFromResponse(res);
   const curve = await readCurveTransaction(tx, signature, reader);
@@ -249,6 +271,7 @@ whose account the simulation runs as.
 | file                    | what it does                                                                                                                           |
 | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | `read-curve.ts`         | Config, curve state, price, progress, completion, graduation pool                                                                      |
+| `create-token.ts`       | launch on SOL or on a pair token (`--pair <mint>`), with the launch fee and the pair's price check                                     |
 | `watch-launches.ts`     | `onLogs` on both programs; launches, trades, graduation, swaps; truncated logs read with `readCurveTransaction` / `readAmmTransaction` |
 | `quote-and-buy.ts`      | quote + `buy`, checks the TradeEvent against the quote                                                                                 |
 | `sell.ts`               | quote + `sell`                                                                                                                         |

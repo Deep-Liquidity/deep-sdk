@@ -1,5 +1,5 @@
 /**
- * Social login (owner decisions 2026-10-22): sign in to DEEP Social with Google, X, Apple or an
+ * Social login: sign in to DEEP Social with Google, X, Apple or an
  * email code, without a wallet; link a wallet later.
  *
  * Accounts. Every DEEP Social account has one id, sent where the API says `wallet`:
@@ -12,7 +12,7 @@
  * that already has a DEEP Social account can't be linked (409 `wallet_has_account`): sign in
  * with that wallet and link Google / X / Apple / email to it instead.
  *
- * Without a wallet (owner: "read only until wallet"): browse, follow, DM, groups, feed posts,
+ * Without a wallet: browse, follow, DM, groups, feed posts,
  * comments, likes and reactions work. Anything tied to a token needs a linked wallet: writing in
  * a token's chat, posts that tag a token (thesis / $mentions), speaking in a token's voice room,
  * copy alerts, signals and referral codes. Those answer 403
@@ -22,7 +22,7 @@
  * Identities. An account can sign in with up to one identity per provider (google, x, apple,
  * email) plus its wallet. (provider, subject) is unique across DEEP: an identity belongs to
  * exactly one account. Emails are private: never in a public profile, a public API response
- * other than the owner's own GET /v1/me, logs or notifications.
+ * other than the account's own GET /v1/me, logs or notifications.
  *
  * Providers without server configuration are off; clients show only GET /v1/auth/providers.
  */
@@ -98,7 +98,7 @@ export interface LinkTicket {
 }
 export interface LinkedIdentity {
     provider: LoginProvider;
-    /** What the owner recognises it by: the email, or "@handle" on X; null when unknown. */
+    /** What its user recognises it by: the email, or "@handle" on X; null when unknown. */
     label: string | null;
     linkedAt: string;
 }

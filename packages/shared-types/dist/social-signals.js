@@ -79,6 +79,7 @@ export const GROWTH_SIGNAL_KINDS = [
     "season-rank",
     "chat-busy",
 ];
+export const ALERT_SIGNAL_KINDS = ["price-alert"];
 /** Rate limits and thresholds of the growth signals. */
 export const FRIEND_TRADES_PER_HOUR = 5;
 /** A friend's buys of one token notify once per this window. */

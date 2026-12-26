@@ -129,7 +129,7 @@ export function parseEventsFromInstructions(
   return out;
 }
 
-/** deep-curve fee/splitter events from the CPI events, in `parseFeeEventsFromLogs` order. */
+/** deep-curve fee events from the CPI events, in `parseFeeEventsFromLogs` order. */
 export function parseFeeEventsFromInstructions(
   tx: RpcTransaction,
   programId: PublicKey = DEEP_CURVE_PROGRAM_ID,

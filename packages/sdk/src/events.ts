@@ -195,6 +195,54 @@ export interface QuoteExcessSweptEvent {
   amount: bigint;
 }
 
+/** `mark_curve_short`: a curve's quote vault holds less than it owes (its issuer took quote). */
+export interface CurveMarkedShortEvent {
+  name: "CurveMarkedShort";
+  mint: string;
+  quoteMint: string;
+  owed: bigint;
+  held: bigint;
+  /** 0: paused or frozen; the clock starts with a new mark after that. */
+  windDownAt: bigint;
+  /** 0 short, 1 stuck (complete but not graduated). */
+  kind: number;
+}
+
+/** `wind_down_curve`: `holdersPool` quote is shared by `supply` tokens (`exit_curve`). */
+export interface CurveWoundDownEvent {
+  name: "CurveWoundDown";
+  mint: string;
+  quoteMint: string;
+  owed: bigint;
+  held: bigint;
+  holdersPool: bigint;
+  supply: bigint;
+}
+
+/** `exit_curve`: a holder burned `tokens` for `quoteOut`. */
+export interface CurveExitedEvent {
+  name: "CurveExited";
+  mint: string;
+  quoteMint: string;
+  user: string;
+  tokens: bigint;
+  quoteOut: bigint;
+  holdersPool: bigint;
+  supply: bigint;
+  /** Lamports of the curve's `grad_rent` paid with it. */
+  solOut: bigint;
+}
+
+/** `settle_wound_down`: a later loss or return was shared. */
+export interface WoundDownSettledEvent {
+  name: "WoundDownSettled";
+  mint: string;
+  quoteMint: string;
+  held: bigint;
+  holdersPool: bigint;
+  toFeeVault: bigint;
+}
+
 /** `claim_referral_quote`: a referrer claimed its quote-token referral balance. */
 export interface ReferralQuoteClaimedEvent {
   name: "ReferralQuoteClaimed";
@@ -253,7 +301,7 @@ export interface PoolSwapEvent {
    */
   protocolFee?: bigint;
   /**
-   * The fund slice of `tradeFee` (input token units): the DEEP builder share
+   * The fund slice of `tradeFee` (input token units)
    * (floor(tradeFee * fund_fee_rate / 1e6)). Part of `protocolFee`, never added to it; DEEP's
    * own protocol part is `protocolFee - fundFee`. Absent on events built before it existed.
    */
@@ -320,6 +368,10 @@ export type DeepEvent =
   | GraduationFundedEvent
   | GradRentSweptEvent
   | QuoteExcessSweptEvent
+  | CurveMarkedShortEvent
+  | CurveWoundDownEvent
+  | CurveExitedEvent
+  | WoundDownSettledEvent
   | ReferralQuoteClaimedEvent;
 
 class Reader {
@@ -515,6 +567,43 @@ const DECODERS: Record<string, Decoder> = {
     quoteMint: r.pubkey(),
     amount: r.u64(),
   }),
+  CurveMarkedShort: (r) => ({
+    name: "CurveMarkedShort",
+    mint: r.pubkey(),
+    quoteMint: r.pubkey(),
+    owed: r.u64(),
+    held: r.u64(),
+    windDownAt: r.i64(),
+    kind: r.u8(),
+  }),
+  CurveWoundDown: (r) => ({
+    name: "CurveWoundDown",
+    mint: r.pubkey(),
+    quoteMint: r.pubkey(),
+    owed: r.u64(),
+    held: r.u64(),
+    holdersPool: r.u64(),
+    supply: r.u64(),
+  }),
+  CurveExited: (r) => ({
+    name: "CurveExited",
+    mint: r.pubkey(),
+    quoteMint: r.pubkey(),
+    user: r.pubkey(),
+    tokens: r.u64(),
+    quoteOut: r.u64(),
+    holdersPool: r.u64(),
+    supply: r.u64(),
+    solOut: r.u64(),
+  }),
+  WoundDownSettled: (r) => ({
+    name: "WoundDownSettled",
+    mint: r.pubkey(),
+    quoteMint: r.pubkey(),
+    held: r.u64(),
+    holdersPool: r.u64(),
+    toFeeVault: r.u64(),
+  }),
   ReferralQuoteClaimed: (r) => ({
     name: "ReferralQuoteClaimed",
     referrer: r.pubkey(),
@@ -587,10 +676,8 @@ export function parseEventsFromLogs(
 //
 // deep-curve also emits LaunchFeeCharged (create_token with a launch fee), ProtocolFeesSwept
 // (sweep_protocol_fees, graduate: now into the fee vault), HolderFeesSwept (sweep_holder_fees:
-// a Holder token's curve reward fees into its holder vault), and the DEEP V1 splitter events
-// RevenueDistributed (distribute), TokenRevenueDistributed (distribute_token), SplitterUpdated / SplitterUpdateQueued /
-// SplitterUpdateCancelled (destination changes) and VaultTokensWithdrawn. BuilderFeePaid (the
-// retired 5/70 share) is still decoded for history. They are decoded separately: parseEventsFromLogs numbers the
+// a Holder token's curve reward fees into its holder vault) and VaultTokensWithdrawn, next to
+// the fee vault's own accounting events. They are decoded separately: parseEventsFromLogs numbers the
 // DeepEvents of a transaction, and the indexer stores them by (signature, that number), so its
 // numbering must not change.
 
@@ -615,87 +702,6 @@ export interface ProtocolFeesSweptEvent {
   quoteMint?: string;
 }
 
-/**
- * The builder share of protocol revenue credited to the Treasury in one instruction:
- * builderAmount = floor(base * 5 / 70), treasuryAmount = base - builderAmount. `base` is the
- * swept curve fees (sweep_protocol_fees) or migration-fee remainder + swept fees (graduate).
- */
-export interface BuilderFeePaidEvent {
-  name: "BuilderFeePaid";
-  mint: string;
-  base: bigint;
-  builderAmount: bigint;
-  treasuryAmount: bigint;
-}
-
-/**
- * DEEP V1 splitter `distribute`: `base` is the NEW revenue of this round; the builder got
- * `builderAmount` (its cumulative pay is `builderPaidTotal` = floor(baseTotal / 10));
- * `amounts[i]` is what `wallets[i]` received (share + previously owed), `owed[i]` what it is
- * still owed (it would have stayed below rent exemption).
- */
-export interface RevenueDistributedEvent {
-  name: "RevenueDistributed";
-  base: bigint;
-  retainedIn: bigint;
-  builderAmount: bigint;
-  /** Builder pay still due (wallet could not receive yet), paid on a later round. */
-  builderOwed: bigint;
-  builderPaidTotal: bigint;
-  baseTotal: bigint;
-  wallets: string[];
-  amounts: bigint[];
-  owed: bigint[];
-  retained: bigint;
-  wsolUnwrapped: bigint;
-  timestamp: bigint;
-}
-
-/**
- * Multi-quote `distribute_token`, in base units of `mint`: `base` is the NEW revenue of this
- * round; `amounts[i]` is what `wallets[i]` received at its ATA for the mint. `builderAmount` is
- * what the builder's ATA received this call (its share plus anything owed before);
- * `builderOwed` what is still due because that ATA could not receive (missing, frozen,
- * invalid). `builderPaidTotal` counts transfers only, so `builderPaidTotal + builderOwed`
- * = floor(baseTotal / 10).
- */
-export interface TokenRevenueDistributedEvent {
-  name: "TokenRevenueDistributed";
-  mint: string;
-  base: bigint;
-  retainedIn: bigint;
-  builderAmount: bigint;
-  builderPaidTotal: bigint;
-  baseTotal: bigint;
-  wallets: string[];
-  amounts: bigint[];
-  retained: bigint;
-  timestamp: bigint;
-  /** Appended (security review M-1); absent on events from the first build = 0. */
-  builderOwed?: bigint;
-}
-
-export interface SplitterUpdatedEvent {
-  name: "SplitterUpdated";
-  wallets: string[];
-  bps: number[];
-  minDistributeLamports: bigint;
-}
-
-export interface SplitterUpdateQueuedEvent {
-  name: "SplitterUpdateQueued";
-  eta: bigint;
-  queuedAt: bigint;
-  wallets: string[];
-  bps: number[];
-  minDistributeLamports: bigint;
-}
-
-export interface SplitterUpdateCancelledEvent {
-  name: "SplitterUpdateCancelled";
-  eta: bigint;
-}
-
 export interface VaultTokensWithdrawnEvent {
   name: "VaultTokensWithdrawn";
   mint: string;
@@ -718,24 +724,12 @@ export type FeeEvent =
   | LaunchFeeChargedEvent
   | ProtocolFeesSweptEvent
   | HolderFeesSweptEvent
-  | BuilderFeePaidEvent
-  | RevenueDistributedEvent
-  | TokenRevenueDistributedEvent
-  | SplitterUpdatedEvent
-  | SplitterUpdateQueuedEvent
-  | SplitterUpdateCancelledEvent
   | VaultTokensWithdrawnEvent;
 
 const FEE_DISC = {
   LaunchFeeCharged: hex(discriminator("event", "LaunchFeeCharged")),
   ProtocolFeesSwept: hex(discriminator("event", "ProtocolFeesSwept")),
   HolderFeesSwept: hex(discriminator("event", "HolderFeesSwept")),
-  BuilderFeePaid: hex(discriminator("event", "BuilderFeePaid")),
-  RevenueDistributed: hex(discriminator("event", "RevenueDistributed")),
-  TokenRevenueDistributed: hex(discriminator("event", "TokenRevenueDistributed")),
-  SplitterUpdated: hex(discriminator("event", "SplitterUpdated")),
-  SplitterUpdateQueued: hex(discriminator("event", "SplitterUpdateQueued")),
-  SplitterUpdateCancelled: hex(discriminator("event", "SplitterUpdateCancelled")),
   VaultTokensWithdrawn: hex(discriminator("event", "VaultTokensWithdrawn")),
 };
 
@@ -793,7 +787,7 @@ function borsh(b: Uint8Array) {
   return r;
 }
 
-/** Decode a deep-curve fee/splitter event payload (with discriminator), else null. */
+/** Decode a deep-curve fee event payload (with discriminator), else null. */
 export function decodeFeeEvent(data: Uint8Array): FeeEvent | null {
   if (data.length < 8) return null;
   const d = hex(data.subarray(0, 8));
@@ -832,77 +826,6 @@ export function decodeFeeEvent(data: Uint8Array): FeeEvent | null {
       ...(b.length >= 104 ? { quoteMint: pk(72) } : {}),
     };
   }
-  if (d === FEE_DISC.BuilderFeePaid) {
-    if (b.length < 56) throw new RangeError("event data truncated");
-    return {
-      name: "BuilderFeePaid",
-      mint: pk(0),
-      base: v.getBigUint64(32, true),
-      builderAmount: v.getBigUint64(40, true),
-      treasuryAmount: v.getBigUint64(48, true),
-    };
-  }
-  if (d === FEE_DISC.RevenueDistributed) {
-    const r = borsh(b);
-    return {
-      name: "RevenueDistributed",
-      base: r.u64(),
-      retainedIn: r.u64(),
-      builderAmount: r.u64(),
-      builderOwed: r.u64(),
-      builderPaidTotal: r.u64(),
-      baseTotal: r.u128(),
-      wallets: r.vec(r.pk),
-      amounts: r.vec(r.u64),
-      owed: r.vec(r.u64),
-      retained: r.u64(),
-      wsolUnwrapped: r.u64(),
-      timestamp: r.i64(),
-    };
-  }
-  if (d === FEE_DISC.TokenRevenueDistributed) {
-    const r = borsh(b);
-    return {
-      name: "TokenRevenueDistributed",
-      mint: r.pk(),
-      base: r.u64(),
-      retainedIn: r.u64(),
-      builderAmount: r.u64(),
-      builderPaidTotal: r.u64(),
-      baseTotal: r.u128(),
-      wallets: r.vec(r.pk),
-      amounts: r.vec(r.u64),
-      retained: r.u64(),
-      timestamp: r.i64(),
-      ...(r.remaining() >= 8 ? { builderOwed: r.u64() } : {}),
-    };
-  }
-  if (d === FEE_DISC.SplitterUpdated) {
-    const r = borsh(b);
-    return {
-      name: "SplitterUpdated",
-      wallets: r.vec(r.pk),
-      bps: r.vec(r.u16),
-      minDistributeLamports: r.u64(),
-    };
-  }
-  if (d === FEE_DISC.SplitterUpdateQueued) {
-    const r = borsh(b);
-    const eta = r.i64();
-    const queuedAt = r.i64();
-    const dests = r.vec(() => ({ wallet: r.pk(), bps: r.u16() }));
-    return {
-      name: "SplitterUpdateQueued",
-      eta,
-      queuedAt,
-      wallets: dests.map((x) => x.wallet),
-      bps: dests.map((x) => x.bps),
-      minDistributeLamports: r.u64(),
-    };
-  }
-  if (d === FEE_DISC.SplitterUpdateCancelled) {
-    return { name: "SplitterUpdateCancelled", eta: borsh(b).i64() };
-  }
   if (d === FEE_DISC.VaultTokensWithdrawn) {
     const r = borsh(b);
     return { name: "VaultTokensWithdrawn", mint: r.pk(), recipient: r.pk(), amount: r.u64() };
@@ -910,7 +833,7 @@ export function decodeFeeEvent(data: Uint8Array): FeeEvent | null {
   return null;
 }
 
-/** deep-curve fee/splitter events emitted by `programId` itself (same spoofing rules). */
+/** deep-curve fee events emitted by `programId` itself (same spoofing rules). */
 export function parseFeeEventsFromLogs(
   logs: readonly string[],
   programId: PublicKey = DEEP_CURVE_PROGRAM_ID,

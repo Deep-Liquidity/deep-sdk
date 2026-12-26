@@ -14,7 +14,7 @@ import { CPMM_FEE_DENOMINATOR, cpmmAuthority, cpmmLpMint, cpmmObservation, cpmmP
  * DEEP's DeepSwap fee policy, DEEP V1 Phase 1 (docs/V1_FEES.md): a 0.30% pool trade fee of
  * which 1/3 (`protocolFeeRate` 333_333) is DEEP's protocol fee; the LPs keep 666_667 / 1e6.
  * The protocol fee is collected only into the DEEP fee vault (`protocol_owner` is locked to
- * it), where the splitter pays the builder 10% and the configured destinations 90%. The fund
+ * it). The fund
  * fee is retired (`fundFeeRate` 0, the only value deep-amm accepts). On pools created by
  * graduation there is also a 0.30% creator fee of which half goes to the token's creator and
  * half to DEEP (booked as protocol fee, so it reaches the vault too). Rates are in millionths
@@ -216,11 +216,11 @@ export function createAmmConfigV1Ix(a) {
 export const DEEP_AMM_CONFIG_PARAM = {
     tradeFeeRate: 0,
     protocolFeeRate: 1,
-    /** Locked: only DEEP_AMM_BUILDER_FUND_FEE_RATE (V1: 0) is accepted (BuilderFeeLocked otherwise). */
+    /** Locked: only 0 is accepted (V1), any other value is refused. */
     fundFeeRate: 2,
     /** Locked (V1): only the DEEP fee vault, passed as `remaining` (ProtocolOwnerLocked). */
     protocolOwner: 3,
-    /** Locked: only the build-time builder wallet, passed as `remaining` (BuilderFeeLocked). */
+    /** Locked at build time; any other value is refused. */
     fundOwner: 4,
     createPoolFee: 5,
     disableCreatePool: 6,
@@ -396,7 +396,7 @@ export function deepAmmCollectProtocolFeeToVaultIx(a) {
 /**
  * `collect_protocol_fee_to_vault`, creating the vault's ATA first for each side that has
  * accrued fees (idempotent; `payer` funds a missing ATA's rent, ~0.002 SOL, once). The WSOL
- * side normally exists already (`initialize_splitter` creates it).
+ * side normally exists already.
  */
 export function deepAmmCollectProtocolFeeToVaultIxs(a) {
     const p = a.poolState;
@@ -413,65 +413,6 @@ export function deepAmmCollectProtocolFeeToVaultIxs(a) {
     }
     out.push(deepAmmCollectProtocolFeeToVaultIx(a));
     return out;
-}
-// ───────────── builder fund fee ─────────────
-/**
- * deep-amm `collect_fund_fee(amount_0_requested, amount_1_requested)`: pays the accrued fund
- * fee (the DEEP builder share, 166_667 / 1e6 of every trade fee) out of the pool. Only the
- * build-time builder wallet (`deep_keys::BUILDER`, the only possible `AmmConfig.fund_owner`)
- * can sign it; the deep-amm admin no longer can. Same accounts as `collect_protocol_fee`.
- * The recipients are token accounts the signer chooses; min(requested, accrued) per side.
- */
-export function deepAmmCollectFundFeeIx(a) {
-    const ix = deepAmmCollectProtocolFeeIx({ ...a, owner: a.builder });
-    ix.data.set(discriminator("global", "collect_fund_fee"), 0);
-    return ix;
-}
-/**
- * `collect_fund_fee` into the builder's associated token accounts, created first if missing
- * (the builder pays their rent, so the wallet needs SOL). The SOL side arrives as WSOL.
- *
- * The mainnet builder wallet is a Squads v4 VAULT (a PDA): it cannot sign a transaction
- * itself. These instructions go into a Squads vault-transaction proposal of the builder's own
- * multisig, whose members approve it and whose execution signs as the vault
- * (see `builderCollectFundFeeProposal`). Nothing here sends anything.
- */
-export function deepAmmCollectFundFeeIxs(a) {
-    const p = a.poolState;
-    const r0 = getAssociatedTokenAddressSync(p.token0Mint, a.builder, true, p.token0Program);
-    const r1 = getAssociatedTokenAddressSync(p.token1Mint, a.builder, true, p.token1Program);
-    return [
-        createAssociatedTokenAccountIdempotentInstruction(a.builder, r0, a.builder, p.token0Mint, p.token0Program),
-        createAssociatedTokenAccountIdempotentInstruction(a.builder, r1, a.builder, p.token1Mint, p.token1Program),
-        deepAmmCollectFundFeeIx({
-            builder: a.builder,
-            pool: a.pool,
-            poolState: p,
-            recipientToken0: r0,
-            recipientToken1: r1,
-            programId: a.programId,
-        }),
-    ];
-}
-/**
- * PRINT-ONLY proposal content for the builder's Squads vault: one `collect_fund_fee` (with
- * idempotent ATA creation) per pool that has accrued fund fees. Returns the instructions and a
- * human-readable description; the caller prints them (e.g. as a Squads TX Builder import).
- * The vault (`builder`) is the only signer and the fee payer of the ATA rent.
- */
-export function builderCollectFundFeeProposal(a) {
-    const due = a.pools.filter((p) => p.poolState.fundFeesToken0 + p.poolState.fundFeesToken1 > 0n);
-    const instructions = due.flatMap((p) => deepAmmCollectFundFeeIxs({
-        builder: a.builder,
-        pool: p.pool,
-        poolState: p.poolState,
-        programId: a.programId,
-    }));
-    const description = [
-        `DEEP builder: collect DeepSwap fund fees into ${a.builder.toBase58()} (signed by this vault)`,
-        ...due.map((p, i) => `${i + 1}. pool ${p.pool.toBase58()}: token_0 ${p.poolState.fundFeesToken0}, token_1 ${p.poolState.fundFeesToken1} (base units, at read time; the program pays what has accrued at execution)`),
-    ].join("\n");
-    return { instructions, description };
 }
 // ───────────── permissioned pool creation (creator-fee pools) ─────────────
 /**
@@ -510,11 +451,11 @@ export const DEEP_AMM_QUOTE_SIDE = { token0: 1, token1: 2 };
  * V1 AmmConfig. Same accounts as `initialize_with_permission`. The pool takes every fee in
  * `quoteMint`, charges the config's side rates and, on top, its own `rewardRate`, which
  * accrues for `creator`. Only the 5% ceiling applies here, not the config's current maximum.
- * deep-curve's `graduate` is the caller for every launched token; this builder is for a
+ * deep-curve's `graduate` is the caller for every launched token; this function is for a
  * permissioned payer creating one directly. Anyone can open a V1 pool with `initializeV1Ix`.
  *
  * A Holder pool quoted in anything but SOL needs the deep-rewards distributor of (the non-quote
- * token, the quote token) to exist already (HolderRewardsNeedDistributor, 6029); the builder
+ * token, the quote token) to exist already (HolderRewardsNeedDistributor, 6029); the function
  * appends it as the last remaining account. A SOL-quoted pool needs none.
  */
 export function initializeWithPermissionV1Ix(a) {

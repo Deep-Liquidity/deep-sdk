@@ -173,6 +173,50 @@ export interface QuoteExcessSweptEvent {
     quoteMint: string;
     amount: bigint;
 }
+/** `mark_curve_short`: a curve's quote vault holds less than it owes (its issuer took quote). */
+export interface CurveMarkedShortEvent {
+    name: "CurveMarkedShort";
+    mint: string;
+    quoteMint: string;
+    owed: bigint;
+    held: bigint;
+    /** 0: paused or frozen; the clock starts with a new mark after that. */
+    windDownAt: bigint;
+    /** 0 short, 1 stuck (complete but not graduated). */
+    kind: number;
+}
+/** `wind_down_curve`: `holdersPool` quote is shared by `supply` tokens (`exit_curve`). */
+export interface CurveWoundDownEvent {
+    name: "CurveWoundDown";
+    mint: string;
+    quoteMint: string;
+    owed: bigint;
+    held: bigint;
+    holdersPool: bigint;
+    supply: bigint;
+}
+/** `exit_curve`: a holder burned `tokens` for `quoteOut`. */
+export interface CurveExitedEvent {
+    name: "CurveExited";
+    mint: string;
+    quoteMint: string;
+    user: string;
+    tokens: bigint;
+    quoteOut: bigint;
+    holdersPool: bigint;
+    supply: bigint;
+    /** Lamports of the curve's `grad_rent` paid with it. */
+    solOut: bigint;
+}
+/** `settle_wound_down`: a later loss or return was shared. */
+export interface WoundDownSettledEvent {
+    name: "WoundDownSettled";
+    mint: string;
+    quoteMint: string;
+    held: bigint;
+    holdersPool: bigint;
+    toFeeVault: bigint;
+}
 /** `claim_referral_quote`: a referrer claimed its quote-token referral balance. */
 export interface ReferralQuoteClaimedEvent {
     name: "ReferralQuoteClaimed";
@@ -225,7 +269,7 @@ export interface PoolSwapEvent {
      */
     protocolFee?: bigint;
     /**
-     * The fund slice of `tradeFee` (input token units): the DEEP builder share
+     * The fund slice of `tradeFee` (input token units)
      * (floor(tradeFee * fund_fee_rate / 1e6)). Part of `protocolFee`, never added to it; DEEP's
      * own protocol part is `protocolFee - fundFee`. Absent on events built before it existed.
      */
@@ -270,7 +314,7 @@ export interface PoolSwapEvent {
      */
     reconstructed?: true;
 }
-export type DeepEvent = PoolSwapEvent | TokenCreatedEvent | TradeEventData | CurveCompletedEvent | CreatorFeesClaimedEvent | GraduatedEvent | PauseChangedEvent | ProtocolFeesWithdrawnEvent | ConfigUpdateQueuedEvent | ConfigUpdateCancelledEvent | ConfigUpdatedEvent | ReferralFeeEvent | ReferralClaimedEvent | ReferralApprovalChangedEvent | QuoteConfigUpdatedEvent | QuoteConfigUpdateQueuedEvent | QuoteConfigUpdateCancelledEvent | GraduationFundedEvent | GradRentSweptEvent | QuoteExcessSweptEvent | ReferralQuoteClaimedEvent;
+export type DeepEvent = PoolSwapEvent | TokenCreatedEvent | TradeEventData | CurveCompletedEvent | CreatorFeesClaimedEvent | GraduatedEvent | PauseChangedEvent | ProtocolFeesWithdrawnEvent | ConfigUpdateQueuedEvent | ConfigUpdateCancelledEvent | ConfigUpdatedEvent | ReferralFeeEvent | ReferralClaimedEvent | ReferralApprovalChangedEvent | QuoteConfigUpdatedEvent | QuoteConfigUpdateQueuedEvent | QuoteConfigUpdateCancelledEvent | GraduationFundedEvent | GradRentSweptEvent | QuoteExcessSweptEvent | CurveMarkedShortEvent | CurveWoundDownEvent | CurveExitedEvent | WoundDownSettledEvent | ReferralQuoteClaimedEvent;
 /** Decode one event payload (discriminator included). Returns null for unknown events. */
 export declare function decodeEvent(data: Uint8Array): DeepEvent | null;
 /**
@@ -301,81 +345,6 @@ export interface ProtocolFeesSweptEvent {
     /** Multi-quote (appended): the curve's quote asset; absent on older events, `11111111111111111111111111111111` = SOL. */
     quoteMint?: string;
 }
-/**
- * The builder share of protocol revenue credited to the Treasury in one instruction:
- * builderAmount = floor(base * 5 / 70), treasuryAmount = base - builderAmount. `base` is the
- * swept curve fees (sweep_protocol_fees) or migration-fee remainder + swept fees (graduate).
- */
-export interface BuilderFeePaidEvent {
-    name: "BuilderFeePaid";
-    mint: string;
-    base: bigint;
-    builderAmount: bigint;
-    treasuryAmount: bigint;
-}
-/**
- * DEEP V1 splitter `distribute`: `base` is the NEW revenue of this round; the builder got
- * `builderAmount` (its cumulative pay is `builderPaidTotal` = floor(baseTotal / 10));
- * `amounts[i]` is what `wallets[i]` received (share + previously owed), `owed[i]` what it is
- * still owed (it would have stayed below rent exemption).
- */
-export interface RevenueDistributedEvent {
-    name: "RevenueDistributed";
-    base: bigint;
-    retainedIn: bigint;
-    builderAmount: bigint;
-    /** Builder pay still due (wallet could not receive yet), paid on a later round. */
-    builderOwed: bigint;
-    builderPaidTotal: bigint;
-    baseTotal: bigint;
-    wallets: string[];
-    amounts: bigint[];
-    owed: bigint[];
-    retained: bigint;
-    wsolUnwrapped: bigint;
-    timestamp: bigint;
-}
-/**
- * Multi-quote `distribute_token`, in base units of `mint`: `base` is the NEW revenue of this
- * round; `amounts[i]` is what `wallets[i]` received at its ATA for the mint. `builderAmount` is
- * what the builder's ATA received this call (its share plus anything owed before);
- * `builderOwed` what is still due because that ATA could not receive (missing, frozen,
- * invalid). `builderPaidTotal` counts transfers only, so `builderPaidTotal + builderOwed`
- * = floor(baseTotal / 10).
- */
-export interface TokenRevenueDistributedEvent {
-    name: "TokenRevenueDistributed";
-    mint: string;
-    base: bigint;
-    retainedIn: bigint;
-    builderAmount: bigint;
-    builderPaidTotal: bigint;
-    baseTotal: bigint;
-    wallets: string[];
-    amounts: bigint[];
-    retained: bigint;
-    timestamp: bigint;
-    /** Appended (security review M-1); absent on events from the first build = 0. */
-    builderOwed?: bigint;
-}
-export interface SplitterUpdatedEvent {
-    name: "SplitterUpdated";
-    wallets: string[];
-    bps: number[];
-    minDistributeLamports: bigint;
-}
-export interface SplitterUpdateQueuedEvent {
-    name: "SplitterUpdateQueued";
-    eta: bigint;
-    queuedAt: bigint;
-    wallets: string[];
-    bps: number[];
-    minDistributeLamports: bigint;
-}
-export interface SplitterUpdateCancelledEvent {
-    name: "SplitterUpdateCancelled";
-    eta: bigint;
-}
 export interface VaultTokensWithdrawnEvent {
     name: "VaultTokensWithdrawn";
     mint: string;
@@ -392,8 +361,8 @@ export interface HolderFeesSweptEvent {
     /** Multi-quote (appended): the curve's quote asset; absent on older events, `11111111111111111111111111111111` = SOL. */
     quoteMint?: string;
 }
-export type FeeEvent = LaunchFeeChargedEvent | ProtocolFeesSweptEvent | HolderFeesSweptEvent | BuilderFeePaidEvent | RevenueDistributedEvent | TokenRevenueDistributedEvent | SplitterUpdatedEvent | SplitterUpdateQueuedEvent | SplitterUpdateCancelledEvent | VaultTokensWithdrawnEvent;
-/** Decode a deep-curve fee/splitter event payload (with discriminator), else null. */
+export type FeeEvent = LaunchFeeChargedEvent | ProtocolFeesSweptEvent | HolderFeesSweptEvent | VaultTokensWithdrawnEvent;
+/** Decode a deep-curve fee event payload (with discriminator), else null. */
 export declare function decodeFeeEvent(data: Uint8Array): FeeEvent | null;
-/** deep-curve fee/splitter events emitted by `programId` itself (same spoofing rules). */
+/** deep-curve fee events emitted by `programId` itself (same spoofing rules). */
 export declare function parseFeeEventsFromLogs(logs: readonly string[], programId?: PublicKey): FeeEvent[];

@@ -1,8 +1,8 @@
 /**
- * Token page social layer (owner request 2026-10-18, modelled on gomo): trader faces on the
+ * Token page social layer: trader faces on the
  * chart, order flow, top traders with results, token facts, swaps as social cards, presence,
  * post views. Every figure comes from the chain or DEEP's indexer; results are exact integer
- * math from a wallet's own trades (CLAUDE.md: no invented P&L).
+ * math from a wallet's own trades.
  *
  * Main API (apps/api) unless marked "social".
  */
@@ -181,14 +181,35 @@ export interface Holding {
     /** Raw balance, decimal string, from chain. */
     balance: string;
     decimals: number;
-    /** balance × current price, lamports, decimal string; null when no price. */
+    /**
+     * balance × current price, decimal string, in base units of the token's QUOTE asset
+     * (`quoteMint`): lamports only for a SOL-quoted token, DEEP base units for a DEEP pair. The
+     * name is kept for older clients. Null when no price.
+     */
     valueSol: string | null;
+    /** The token's quote mint (wrapped SOL for a SOL pair). Appended 2026-11-29; absent: SOL. */
+    quoteMint?: string;
+    /** Decimals of `quoteMint` (9 for SOL). Absent: 9. */
+    quoteDecimals?: number;
 }
 export interface Holdings {
     wallet: string;
     /** Only DEEP tokens (launched on Deep Curve). */
     items: Holding[];
+    /**
+     * Σ `valueSol` of the SOL-quoted holdings only, lamports. Holdings of tokens on another quote
+     * are summed per quote in `totalByQuote` and never added here (until 2026-11-29 their quote
+     * base units were added in as if they were lamports).
+     */
     totalSol: string;
+    /**
+     * Σ `valueSol` of the holdings on each other quote, keyed by quote mint, in that quote's base
+     * units. Absent when the wallet holds no such token. Appended field.
+     */
+    totalByQuote?: Record<string, {
+        quoteDecimals: number;
+        value: string;
+    }>;
     asOf: number;
     error?: string;
 }
@@ -250,6 +271,15 @@ export interface TokenBubbleMap {
     /** rpc_unavailable | rpc_refused: the chain read failed; nothing is guessed. */
     error?: string;
 }
+/** One non-SOL quote's part of the directory volumes, in its base units (decimal strings). */
+export interface DirectoryQuoteVolume {
+    quoteMint: string;
+    quoteDecimals: number;
+    /** Lifetime volume of curve trades + graduation-pool swaps of this quote's tokens. */
+    totalVolume: string;
+    /** The same over the last 24 h. */
+    volume24h: string;
+}
 export interface TokensDirectoryStats {
     /** Tokens launched on Deep Curve (indexed TokenCreated). */
     launched: number;
@@ -258,8 +288,15 @@ export interface TokensDirectoryStats {
      * (amounts in other quotes are never added to lamports; per quote in ProtocolStats.byQuote).
      */
     totalVolume: string;
-    /** The same over the last 24 h, lamports. */
+    /** The same over the last 24 h, lamports: SOL-quoted tokens only, like `totalVolume`. */
     volume24h: string;
+    /**
+     * `totalVolume` and `volume24h` of the tokens on each other quote (DEEP, USDC, USDT), keyed by
+     * quote mint, in that quote's base units (`quoteDecimals` decimals). Never part of the two
+     * lamport fields above: amounts in different assets are not added up, and no price is applied.
+     * Absent while no token uses another quote. Appended field (2026-11-29).
+     */
+    volumeByQuote?: Record<string, DirectoryQuoteVolume>;
     /**
      * Σ creatorEarned over every SOL-quoted Creator Rewards token (moderation-hidden ones
      * included), lamports: what trades paid to creators as their reward.

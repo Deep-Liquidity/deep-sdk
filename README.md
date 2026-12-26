@@ -56,18 +56,25 @@ import { quoteBuyV1 } from "@deepliquidity/curve-math";
 import { curvePda, decodeBondingCurve, DEEP_CURVE_PROGRAM_ID } from "@deepliquidity/sdk";
 import { Connection, PublicKey } from "@solana/web3.js";
 
-const conn = new Connection("https://api.devnet.solana.com", "confirmed");
+const conn = new Connection("https://api.mainnet-beta.solana.com", "confirmed");
 const mint = new PublicKey("<token mint>");
 const curve = decodeBondingCurve((await conn.getAccountInfo(curvePda(mint)))!.data);
 console.log(DEEP_CURVE_PROGRAM_ID.toBase58(), curve.state);
 ```
 
 More in [`packages/sdk/examples`](./packages/sdk/examples): watch launches live, read a curve,
-quote and buy, sell, swap on DeepSwap, add and remove liquidity, claim creator fees. Every
+quote and buy, sell, launch a token, swap on DeepSwap, add and remove liquidity, claim creator fees. Every
 example builds real transactions and **simulates** them by default; none of them reads a
 keypair.
 
-## Token pairs (0.2.0)
+## Upgrading to 0.3.1
+
+0.3.1 works with the programs live today and with the next deep-curve release. Update before that
+release if you launch tokens on a token pair or graduate such curves: `createTokenV2Ix` now needs
+`solRoutePool`, and with 0.2.0 both stop then. SOL launches and every buy, sell and swap keep
+working with 0.2.0. Steps and error codes: [CHANGELOG](./packages/sdk/CHANGELOG.md).
+
+## Token pairs
 
 A Deep Curve token launches against SOL or against an approved quote asset (DEEP first). Read
 the pair before formatting any amount: `decodeBondingCurve(data).quoteMint` (`PublicKey.default`
@@ -76,13 +83,11 @@ base units (DEEP has 6 decimals), and trades use `buyV2Ix` / `sellV2Ix`; a SOL c
 `buyIx` / `sellIx`, unchanged. Details in [`packages/sdk`](./packages/sdk#token-pairs-curves-quoted-in-deep)
 and the [CHANGELOG](./packages/sdk/CHANGELOG.md).
 
-**Event layout:** the upgraded deep-curve appends `quote_mint` (32 bytes) to its events, SOL
-curves included. This SDK (0.1.3 too) is length-tolerant; a decoder that rejects trailing bytes
+**Event layout:** deep-curve appends `quote_mint` (32 bytes) to its events, SOL
+curves included. This SDK (since 0.1.3) is length-tolerant; a decoder that rejects trailing bytes
 must be regenerated from the new IDLs.
 
 ## Programs
-
-The program ids are the same on mainnet and devnet.
 
 | Program | Address |
 | --- | --- |
@@ -110,7 +115,7 @@ npm install @deepliquidity/shared-types   # optional: types for the DEEP HTTP AP
 
 ## Status
 
-DEEP is live on **Solana mainnet** since 8 October 2026, and on devnet for testing.
+DEEP is live on **Solana mainnet** since 8 October 2026.
 Nothing in these packages sends a transaction on its own.
 
 ## License

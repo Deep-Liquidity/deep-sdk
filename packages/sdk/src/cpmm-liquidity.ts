@@ -1,5 +1,5 @@
 /**
- * cp-swap / DeepSwap liquidity: deposit and withdraw instruction builders and the program's
+ * cp-swap / DeepSwap liquidity: deposit and withdraw instructions and the program's
  * LP ⇄ token math (programs/deep-amm/src/curve/constant_product.rs
  * `lp_tokens_to_trading_tokens`, instructions/deposit.rs, instructions/withdraw.rs).
  * Integer math only; rounding matches the program (deposit rounds UP, withdraw rounds DOWN).

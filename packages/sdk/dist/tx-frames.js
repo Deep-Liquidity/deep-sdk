@@ -1,3 +1,11 @@
+/**
+ * The newest transaction version DEEP's readers understand: pass it as
+ * `maxSupportedTransactionVersion` to every `getTransaction`. Version-1 transactions appear on
+ * mainnet since 2026-12-04; a request that allows only 0 gets RPC error -32015 for them
+ * ("Transaction version (1) is not supported by the requesting client"). A v1 message reads
+ * like a v0 one without address lookup tables (web3.js `MessageV1`).
+ */
+export const MAX_SUPPORTED_TX_VERSION = 1;
 /** The same transaction from `Connection.getTransaction` (web3.js), in the RPC's "json" shape. */
 export function rpcTransactionFromResponse(tx) {
     const msg = tx.transaction.message;

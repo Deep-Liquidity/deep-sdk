@@ -1,11 +1,10 @@
 /**
- * Weekly seasons (docs/SEASONS.md, owner request 2026-10-22). A season runs from Monday
+ * Weekly seasons (docs/SEASONS.md). A season runs from Monday
  * 00:00 UTC to the next Monday 00:00 UTC. Its boards use the existing leaderboard metrics over
  * that window; at the end the standings are frozen into a stored snapshot and stay browsable.
  *
- * Prizes are optional, set by DEEP's admin per season and per board (rank → lamports), and paid
- * by the owner by hand from the treasury; the admin records each payout's transaction
- * signature. No program change and no funds held by this feature. The follower count is never
+ * Prizes are optional, set by DEEP per season and per board (rank → lamports), and paid by hand
+ * from the treasury; each payout is shown with its transaction signature. No program change and no funds held by this feature. The follower count is never
  * a season board (it can be gamed).
  *
  * Main API host (traders, creators, prizes, payouts):
@@ -17,6 +16,7 @@
  * Social host (referrers: who brought traders in; bragging rights only):
  *   GET /v1/seasons/:id/referrers ?offset ?limit      → SeasonReferrerBoard
  */
+import type { QuoteScope } from "./quotes.js";
 import type { ProfileCard } from "./social.js";
 export declare const SEASON_DAY_MS = 86400000;
 export declare const SEASON_LENGTH_MS: number;
@@ -25,7 +25,7 @@ export declare const SEASON_LENGTH_MS: number;
  * API's SEASONS_FIRST overrides it per deployment.
  */
 export declare const DEFAULT_FIRST_SEASON = "2026-10-26";
-/** Owner default 2026-10-22: 50 SOL traded in the season week to be prize-eligible. */
+/** 50 SOL traded in the season week to be prize-eligible. */
 export declare const DEFAULT_SEASON_MIN_VOLUME_LAMPORTS = "50000000000";
 /** Creators need this many graduations in the season to be prize-eligible (default). */
 export declare const DEFAULT_SEASON_CREATOR_MIN_GRADUATED = 1;
@@ -134,6 +134,13 @@ interface SeasonBoardBase<E> {
     rules: SeasonRules;
     /** Prizes set for this board; empty = bragging rights only. */
     prizes: SeasonPrize[];
+    /**
+     * Traders board: "sol-pairs". `realized`, `volume` and `trades` of every entry, and the
+     * `minVolumeLamports` prize minimum, count trades of tokens paired with SOL only; a trade of a
+     * token on another quote (DEEP, USDC, USDT) is in none of them. Absent on the creators board
+     * (it has no amounts). Appended field (2026-11-29).
+     */
+    quoteScope?: QuoteScope;
     source: "indexer";
 }
 export type SeasonTraderBoard = SeasonBoardBase<SeasonTraderEntry>;
@@ -174,6 +181,17 @@ export interface TraderWeek {
         closed: number;
     }[];
     coverage: "complete" | "partial";
+    /**
+     * "sol-pairs": `realized`, `volume`, `trades`, `closed`, `wins`, `losses` and `days` are over
+     * tokens paired with SOL only (lamports). Appended field (2026-11-29).
+     */
+    quoteScope?: QuoteScope;
+    /**
+     * The wallet's trades of tokens on another quote (DEEP, USDC, USDT) up to the end of the
+     * season that were read and left out of every figure above (the fold reads the wallet's whole
+     * history, so this is not limited to the season's days). Appended field.
+     */
+    otherQuoteTrades?: number;
     source: "indexer";
 }
 export interface SeasonReferrerEntry {
@@ -183,7 +201,11 @@ export interface SeasonReferrerEntry {
     invited: number;
     /** Referred wallets (any time) that traded during the season. */
     activeTraders: number;
-    /** Their indexed volume during the season, lamports. */
+    /**
+     * Their indexed volume during the season, lamports: trades of SOL-paired tokens only
+     * (SeasonReferrerBoard.volumeScope). A trade of a token on another quote still counts its
+     * trader in `activeTraders`.
+     */
     volumeLamports: string;
 }
 export interface SeasonReferrerBoard {
@@ -195,6 +217,8 @@ export interface SeasonReferrerBoard {
     limit: number;
     /** Referral links pay nothing; this board is bragging rights only. */
     prizes: [];
+    /** "sol-pairs": what `volumeLamports` covers. Appended field (2026-11-29). */
+    volumeScope?: QuoteScope;
 }
 export interface SeasonConfig {
     minVolumeLamports: string;
@@ -203,26 +227,6 @@ export interface SeasonConfig {
     /** null: the defaults (nothing stored for this season). */
     updatedAt: number | null;
     updatedBy: string | null;
-}
-export interface SeasonDisqualification {
-    board: SeasonPrizeBoard;
-    wallet: string;
-    reason: string;
-    by: string;
-    at: number;
-}
-export interface AdminSeason {
-    season: SeasonInfo;
-    config: SeasonConfig;
-    disqualified: SeasonDisqualification[];
-    payouts: SeasonPayout[];
-    /** Who wins each prize now (final seasons: what the payout must match). */
-    winners: {
-        board: SeasonPrizeBoard;
-        rank: number;
-        wallet: string | null;
-        lamports: string;
-    }[];
 }
 /** The public rules in plain words (the season page shows these, nothing else). */
 export declare function seasonRulesText(c: Pick<SeasonConfig, "minVolumeLamports" | "creatorMinGraduated" | "prizes">): string[];

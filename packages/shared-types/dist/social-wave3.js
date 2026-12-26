@@ -18,8 +18,23 @@ export const THESES_MAX = 500;
 //        `mine` is filled when signed in). One reaction per wallet per target per emoji.
 // Realtime: {type: "reaction", ...} on token:<mint> (a trade, or a message in that token's
 // chat), on dm:<id> (a DM message) or on post:<id> (a post).
-/** The eight emoji a reaction may carry; anything else is 400 invalid_emoji. */
-export const REACTION_EMOJIS = ["🔥", "🚀", "💎", "🐳", "😂", "👀", "🫡", "💀"];
+/**
+ * The eight emoji a reaction may carry; anything else is 400 invalid_emoji. Each is one code
+ * point from Unicode 6–9 with no variation selector or ZWJ, so every system font has it (🫡,
+ * Unicode 14, drew as an empty box on Windows 10 and older phones and was replaced by 💯).
+ */
+export const REACTION_EMOJIS = ["🔥", "🚀", "💎", "🐳", "😂", "👀", "💯", "💀"];
+/**
+ * Emoji the picker used to offer → what they are now. The server still accepts an old one
+ * (from a client built before the change) and stores and answers the new one.
+ */
+export const LEGACY_REACTION_EMOJIS = { "🫡": "💯" };
+/** The current emoji for `e` (a legacy one mapped), or null when it is not a reaction emoji. */
+export function normalizeReactionEmoji(e) {
+    if (REACTION_EMOJIS.includes(e))
+        return e;
+    return LEGACY_REACTION_EMOJIS[e] ?? null;
+}
 export const REACTION_LOOKUP_MAX = 50;
 /**
  * The thresholds, defined once: the value a wallet must reach for each tier. apps/social

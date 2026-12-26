@@ -1,5 +1,20 @@
 /** Where a piece of data came from. UI must label anything that is not "chain" or "indexer". */
 export type DataSource = "chain" | "indexer" | "mock";
+/**
+ * `short`: the pair token was taken out and trading is stopped; the curve can be refilled.
+ * `stuck`: sold out, but the pair token's issuer or DeepSwap does not let its pool open.
+ * Both can be closed from `closesAt` (null: the pair token is paused, so the wait has not begun).
+ * `closed`: it will never trade again; holders swap their tokens for a share of what is left.
+ */
+export type CurveHalt = {
+    state: "short" | "stuck";
+    /** unix ms */
+    since: number;
+    /** unix ms */
+    closesAt: number | null;
+} | {
+    state: "closed";
+};
 export type TokenLifecycle = "bonding" | "graduating" | "graduated";
 export type DiscoveryCategory = "new" | "bonding" | "going-deep" | "near-graduation" | "graduated" | "trending" | "recent";
 /**
@@ -48,6 +63,12 @@ export interface TokenSummary {
     /** Decimals of `quoteMint` (9 for SOL). Absent with `quoteMint`. */
     quoteDecimals?: number;
     lifecycle: TokenLifecycle;
+    /**
+     * The curve is halted because its pair token was taken out of it (stock pairs only,
+     * docs/MULTI_QUOTE.md "Stocks as a curve pair"). Absent on every other token. A closed curve
+     * keeps `lifecycle: "graduating"`: read `halt` first. Appended field.
+     */
+    halt?: CurveHalt;
     /** Curve state, integer strings (quote base units / token base units). */
     virtualSolReserves: string;
     virtualTokenReserves: string;
@@ -124,15 +145,6 @@ export interface TokenSummary {
  * exact until the first burn. Never the curve or pool reserves: market cap is not liquidity.
  */
 export declare function supplyNow(t: Pick<TokenSummary, "currentSupply" | "tokenTotalSupply">): bigint;
-/** The official-token record (admin API): which mint, the operator's note, when and by whom. */
-export interface OfficialToken {
-    mint: string;
-    note: string;
-    /** unix ms */
-    setAt: number;
-    /** The operator's wallet (admin session). */
-    by: string;
-}
 export type TradeSide = "buy" | "sell";
 export interface Trade {
     signature: string;
@@ -143,6 +155,8 @@ export interface Trade {
     tokenAmount: string;
     timestamp: number;
     source: DataSource;
+    /** A swap of a DEEP pool upkeep wallet: only in a lookup of that wallet or signature. */
+    upkeep?: true;
 }
 export interface Candle {
     time: number;
@@ -156,6 +170,47 @@ export interface Candle {
 }
 export type Timeframe = "1m" | "5m" | "15m" | "1h" | "4h" | "24h" | "7d";
 export declare const TIMEFRAMES: Timeframe[];
+/**
+ * Seconds candles, served by the two candle routes next to `Timeframe`. They are kept out of
+ * `Timeframe` / `TIMEFRAMES` on purpose: those lists are what existing apps render as timeframe
+ * pills. A seconds series is bounded: it covers a recent window only (`SECONDS_CANDLE_WINDOW`).
+ * Appended.
+ */
+export type SecondsTimeframe = "1s" | "5s" | "15s" | "30s";
+export declare const SECOND_TIMEFRAMES: SecondsTimeframe[];
+/** Every `tf` the candle routes accept: the minute-and-up timeframes, then the seconds ones. */
+export type CandleTimeframe = Timeframe | SecondsTimeframe;
+export declare const CANDLE_TIMEFRAMES: CandleTimeframe[];
+export declare function isSecondsTimeframe(tf: CandleTimeframe): tf is SecondsTimeframe;
+/** Bucket width of every candle timeframe, seconds. `Candle.time` is a multiple of it. */
+export declare const CANDLE_TIMEFRAME_SECONDS: Record<CandleTimeframe, number>;
+/**
+ * How far back a seconds series reaches, seconds: the API builds it from the trades of this
+ * window only (ending now), so an older trade is never in a seconds response. Use a minute
+ * timeframe for anything older.
+ */
+export declare const SECONDS_CANDLE_WINDOW: Record<SecondsTimeframe, number>;
+/** Most candles one candle response holds (`limit` maximum), any timeframe. */
+export declare const MAX_CANDLE_LIMIT = 1000;
+/** `limit` when the request names none: a seconds timeframe (the others: MAX_CANDLE_LIMIT). */
+export declare const DEFAULT_SECONDS_CANDLE_LIMIT = 300;
+/**
+ * The `data` of a `trades:<mint>` WebSocket frame: the Trade plus what a chart needs to move
+ * its forming candle without waiting for the next candle request. Appended, all optional (an
+ * older API build sends a plain Trade).
+ */
+export interface LiveTrade extends Trade {
+    /**
+     * Spot price right after this trade, in the token's pair asset per whole token: the number
+     * the API's candles are built from (`Candle.close` of the bucket this trade is the last of).
+     * Absent when the token's creation has not been indexed yet.
+     */
+    price?: number;
+    /** Slot of the transaction. Order trades by (slot, index); `timestamp` is whole seconds. */
+    slot?: number;
+    /** Event index within the transaction. */
+    index?: number;
+}
 export interface PoolSummary {
     address: string;
     mint: string;
@@ -553,7 +608,7 @@ export interface ProgramStatus {
     deployed: boolean;
     upgradeAuthority: string | null;
     lastDeploySlot: number | null;
-    /** Executable hash recorded for the release in docs/DEPLOYMENT.md. */
+    /** Executable hash recorded for the release. */
     releaseHash: string;
     /** solana-verify hash of the deployed ProgramData, computed live (cached); null if unread. */
     deployedHash: string | null;
@@ -566,6 +621,16 @@ export interface StatusIncident {
     style: string;
     createdAt: number | null;
     updatedAt: number | null;
+}
+/**
+ * How the DEEP API reaches Solana. `degraded`: the main RPC endpoint is out of quota or failing
+ * and a backup answers; `down`: the last call got no answer from any endpoint. The worst state
+ * any API instance saw in the last minute. Never names an endpoint or a provider.
+ */
+export interface RpcHealth {
+    state: "ok" | "degraded" | "down";
+    /** unix ms the state began; null while ok. */
+    since: number | null;
 }
 /** GET /v1/status */
 export interface ServiceStatus {
@@ -580,6 +645,8 @@ export interface ServiceStatus {
     }[];
     programs: ProgramStatus[] | null;
     programsError?: string;
+    /** Absent when the API has no RPC connection. */
+    rpc?: RpcHealth;
     asOf: number;
 }
 /** A DEEP multisig proposal that still needs attention (GET /v1/governance). */
@@ -602,7 +669,7 @@ export interface GovernanceProposal {
 }
 /**
  * GET /v1/governance: the DEEP Squads multisig as the API watches it, so anyone can see a
- * pending proposal before its time lock releases (docs/MAINNET.md step 0.3). `enabled` is
+ * pending proposal before its time lock releases. `enabled` is
  * false when the API watches no multisig on this cluster; everything else is then null.
  */
 export interface GovernanceStatus {
@@ -734,6 +801,7 @@ export interface PairTrade {
  * GET /v1/pairs/:address                → PairSummary (404 when not a deep-amm pool)
  * GET /v1/pairs/:address/trades         → PairTrade[] (newest first)
  * GET /v1/pairs/:address/candles?tf=1m  → Candle[] (price = token1 per token0; volume in token1)
+ *   `tf` is a CandleTimeframe; `limit` (1..MAX_CANDLE_LIMIT) keeps the newest candles.
  */
 export type PairsApi = never;
 /**
@@ -902,88 +970,12 @@ export * from "./social-voice.js";
 export * from "./social-wave3.js";
 export * from "./social-extras.js";
 export * from "./token-social.js";
+export * from "./token-safety.js";
+export * from "./portfolio.js";
 export * from "./social-friends.js";
 export * from "./social-login.js";
-export * from "./social-admin.js";
-/** One 90% destination of the fee splitter. Amounts in lamports, decimal strings. */
-export interface SplitterDestinationStatus {
-    wallet: string;
-    /** Share of the 90% remainder, bps of 10_000. */
-    bps: number;
-    /** Due but unpaid (the wallet could not receive yet). */
-    owed: string;
-    /** Paid since the wallet was added. */
-    paidTotal: string;
-}
-/** One `distribute` (RevenueDistributed event), as indexed. */
-export interface RevenueDistribution {
-    signature: string;
-    /** Event index within the transaction's fee events. */
-    index: number;
-    slot: number;
-    /** Unix seconds (the event's timestamp). */
-    timestamp: number;
-    /** New revenue split this round. */
-    base: string;
-    builderAmount: string;
-    builderOwed: string;
-    builderPaidTotal: string;
-    baseTotal: string;
-    wallets: string[];
-    amounts: string[];
-    owed: string[];
-    retained: string;
-    wsolUnwrapped: string;
-}
-/**
- * GET /splitter: the DEEP fee vault and splitter, read from chain (and the indexed history).
- * Every number is real chain data; `initialized: false` until `initialize_splitter` ran.
- */
-export interface SplitterStatus {
-    source: "chain";
-    cluster: string;
-    feeVault: string;
-    feeVaultWsol: string;
-    builder: string | null;
-    /** The builder's compiled-in share of all DEEP revenue, bps (1000 = 10%). */
-    builderSplitBps: number;
-    initialized: boolean;
-    /** fee_vault lamports (rent included) and the WSOL ATA's token amount. */
-    vaultLamports: string;
-    vaultWsol: string;
-    /** What the next distribute would split now: vault + WSOL − rent − owed − carried dust. */
-    pendingRevenue: string;
-    minDistributeLamports: string;
-    baseTotal: string;
-    builderPaidTotal: string;
-    builderOwed: string;
-    retained: string;
-    destinationsPaidTotal: string;
-    distributions: number;
-    /** Unix seconds of the last distribute, null before the first. */
-    lastDistributeAt: number | null;
-    /** Next scheduled keeper run (00:00 / 12:00 America/Los_Angeles), ISO-8601. */
-    nextDistributionAt: string;
-    destinations: SplitterDestinationStatus[];
-    /** A queued destination change (timelocked), or null. */
-    pending: {
-        eta: number;
-        queuedAt: number;
-        destinations: {
-            wallet: string;
-            bps: number;
-        }[];
-        minDistributeLamports: string;
-    } | null;
-    /** Latest distributions, newest first (indexed RevenueDistributed events). */
-    history: RevenueDistribution[];
-}
-/**
- * GET /v1/splitter, the PUBLIC view of the DEEP fee vault (owner rule 2026-10-12: the builder is
- * never listed in public). Totals and timing only, no recipient breakdown; the full
- * SplitterStatus is served to the signed-in admin console at GET /v1/admin/splitter.
- */
-export interface PublicSplitterStatus {
+/** The DEEP fee vault as the public API reports it: totals and timing. */
+export interface FeeVaultStatus {
     source: "chain";
     cluster: string;
     feeVault: string;
@@ -1007,8 +999,6 @@ export interface PublicSplitterStatus {
         base: string;
     }[];
 }
-/** The public projection of a SplitterStatus (no builder, no recipient breakdown). */
-export declare function toPublicSplitter(s: SplitterStatus): PublicSplitterStatus;
 /** One deep-curve `sweep_holder_fees` (HolderFeesSwept event), as indexed. */
 export interface HolderFeeSweep {
     signature: string;
@@ -1040,7 +1030,7 @@ export interface VanityMintResponse {
     vanity: VanityMint | null;
 }
 /**
- * DEEP's own token per cluster (owner decision 2026-10-12: the mainnet DEEP token, mint
+ * DEEP's own token per cluster (the mainnet DEEP token, mint
  * `DpyVL7crxmDAgKuCZ6heGVkPzGAWyx7fkRDRrASadeep`). The app and the bots label it "Official DEEP
  * token"; nothing else is ever labelled official. Devnet has none.
  */
@@ -1049,3 +1039,4 @@ export declare function isOfficialToken(cluster: string, mint: string): boolean;
 export * from "./seasons.js";
 export * from "./growth.js";
 export * from "./quotes.js";
+export * from "./stats-history.js";

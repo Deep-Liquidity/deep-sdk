@@ -5,7 +5,7 @@ export const SEASON_LENGTH_MS = 7 * SEASON_DAY_MS;
  * API's SEASONS_FIRST overrides it per deployment.
  */
 export const DEFAULT_FIRST_SEASON = "2026-10-26";
-/** Owner default 2026-10-22: 50 SOL traded in the season week to be prize-eligible. */
+/** 50 SOL traded in the season week to be prize-eligible. */
 export const DEFAULT_SEASON_MIN_VOLUME_LAMPORTS = "50000000000";
 /** Creators need this many graduations in the season to be prize-eligible (default). */
 export const DEFAULT_SEASON_CREATOR_MIN_GRADUATED = 1;

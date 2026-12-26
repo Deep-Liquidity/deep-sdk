@@ -7,7 +7,7 @@
  * in programs/deep-curve/src/math.rs exactly; both sides run the `v1` section of
  * fixtures/curve-vectors.json.
  *
- * Owner decisions (docs/V1_FEES.md section 10, sixth and eighth round): the reward rate is
+ * The reward rate is
  * chosen by the token's creator at launch, together with the reward model, and both are
  * immutable. Standard has no reward (0 bps); Creator and Holder take 1..=MAX_REWARD_BPS (5%)
  * on both sides, on top of DEEP's protocol fee, never above the admin's current maximum

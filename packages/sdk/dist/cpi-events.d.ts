@@ -54,7 +54,7 @@ export declare function parseEventsFromInstructions(tx: RpcTransaction, programI
     index: number;
     event: DeepEvent;
 }[];
-/** deep-curve fee/splitter events from the CPI events, in `parseFeeEventsFromLogs` order. */
+/** deep-curve fee events from the CPI events, in `parseFeeEventsFromLogs` order. */
 export declare function parseFeeEventsFromInstructions(tx: RpcTransaction, programId?: PublicKey): FeeEvent[];
 /**
  * CPI events first, the log copy only where the CPI channel has no event at that index. Both

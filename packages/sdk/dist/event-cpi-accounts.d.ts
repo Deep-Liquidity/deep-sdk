@@ -21,7 +21,7 @@ export declare function setCpiEventsDefault(_on: boolean): void;
 /** @deprecated Always true: the event-CPI accounts are always included. */
 export declare function cpiEventsDefault(): boolean;
 /**
- * @deprecated No builder reads a flag any more. Still parses a config value the way it did
+ * @deprecated No function reads a flag any more. Still parses a config value the way it did
  * ("1", "true", "yes" and "on", any case, mean on), for code that calls it.
  */
 export declare function cpiEventsFlag(value: string | boolean | undefined | null): boolean;

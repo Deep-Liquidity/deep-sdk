@@ -144,13 +144,6 @@ export interface WalletAllRewardsResponse {
     rewards: WalletTokenRewardView[];
     source: "chain";
 }
-/**
- * Holder Rewards on mainnet: the owner's recorded approval after their legal check
- * (docs/LEGAL_REVIEW.md "Owner decisions recorded"). The API refuses HOLDER_REWARDS=on on a
- * mainnet cluster unless HOLDER_REWARDS_MAINNET_APPROVED equals this date, and
- * mainnet-preflight checks the same.
- */
-export declare const HOLDER_REWARDS_MAINNET_APPROVAL_DATE = "2026-10-06";
 /** One check of a published root (SDK `verifyRewardTree`). */
 export interface RewardRootCheck {
     name: string;

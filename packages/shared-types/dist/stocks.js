@@ -1,9 +1,5 @@
-// ───────────── Tokenized stock pairs (docs/STOCK_PAIRS.md) ─────────────
-//
-// A curated, cluster-keyed allowlist: only mints listed here are presented as stocks. Devnet
-// lists DEEP's own TEST stocks (no value, not securities). Mainnet lists real issuer mints,
-// each verified read-only on mainnet RPC (2026-10-05), and stays OFF until the owner records
-// counsel's sign-off (`stocksGate`).
+import { USDC_MINT_MAINNET } from "./quotes.js";
+import { STOCK_LIST_BACKPACK } from "./stocks-backpack.js";
 const TEST_ISSUER = {
     name: "DEEP devnet test issuer",
     structure: "Test token created by DEEP on devnet. Not a security, no claim on any share, no value.",
@@ -14,6 +10,14 @@ const XSTOCKS = {
     structure: "Tracker certificate; no shareholder rights.",
     eligibility: "Issuer excludes US persons and residents of Canada, the UK and Australia.",
     url: "https://docs.xstocks.fi/developers",
+};
+/** Issuer documents read 2026-12-22 (docs/STOCK_TRADING.md "The issuer"). */
+export const BACKPACK_ISSUER_NAME = "Backpack Securities";
+const BACKPACK = {
+    name: BACKPACK_ISSUER_NAME,
+    structure: "Tokenized claim on a vehicle that holds the underlying shares; no shareholder or voting rights. Buying one here may give you no right to redeem it with the issuer.",
+    eligibility: "Issuer: not for US persons, and not available in the UK, the UAE, Japan or mainland China. Other limits can apply where you live.",
+    url: "https://backpack.exchange",
 };
 const ONDO = {
     name: "Ondo Global Markets",
@@ -68,8 +72,19 @@ export const STOCK_REGISTRY_DEVNET = /* @__PURE__ */ Object.freeze([
         test: true,
     },
 ]);
-// Verified on mainnet RPC 2026-10-05: Token-2022, freeze authority, TransferHook program null.
-export const STOCK_REGISTRY_MAINNET = [
+// Backpack Securities: the generated, checked list (stocks-backpack.ts). The rest verified on
+// mainnet RPC 2026-10-05: Token-2022, freeze authority, TransferHook program null. The whole
+// list is a pure call so a bundle that does not use it (the web app) drops it.
+export const STOCK_REGISTRY_MAINNET = /* @__PURE__ */ (() => [
+    ...STOCK_LIST_BACKPACK.map(([mint, symbol, company, pythFeedId, pythAccount]) => ({
+        mint,
+        symbol,
+        underlying: symbol,
+        company,
+        issuer: BACKPACK,
+        ...(pythFeedId && pythAccount ? { pythFeedId, pythAccount } : {}),
+        test: false,
+    })),
     {
         mint: "XsDoVfqeBukxuZHWhdvWHBhgEHjGNst4MLodqsJHzoB",
         symbol: "TSLAx",
@@ -106,7 +121,7 @@ export const STOCK_REGISTRY_MAINNET = [
         ...FEED.NVDA,
         test: false,
     },
-];
+])();
 export const STOCK_REGISTRY = {
     devnet: STOCK_REGISTRY_DEVNET,
     mainnet: STOCK_REGISTRY_MAINNET,
@@ -116,7 +131,7 @@ export const STOCK_QUOTES_DEVNET = /* @__PURE__ */ Object.freeze([
     { mint: "AicW4cTqbzHf9AhRtuq5TpAE263Ybt6WzXxfBUyJT8CZ", symbol: "tUSDC", test: true },
 ]);
 export const STOCK_QUOTES_MAINNET = [
-    { mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", symbol: "USDC", test: false },
+    { mint: USDC_MINT_MAINNET, symbol: "USDC", test: false },
 ];
 export const STOCK_QUOTES = {
     devnet: STOCK_QUOTES_DEVNET,
@@ -137,62 +152,5 @@ export function stockListing(cluster, mint) {
 export function stockQuote(cluster, mint) {
     const c = stockCluster(cluster);
     return c ? STOCK_QUOTES[c].find((q) => q.mint === mint) : undefined;
-}
-const str = (v) => typeof v === "string" && v.trim().length > 0;
-/** Validates a parsed sign-off file. A template or partial file is never accepted. */
-export function validateLegalSignoff(x) {
-    if (!x || typeof x !== "object")
-        return { ok: false, errors: ["no sign-off recorded"] };
-    const s = x;
-    const errors = [];
-    if (s.scope !== "stock-pairs")
-        errors.push('scope must be "stock-pairs"');
-    if (s.status !== "approved")
-        errors.push('status must be "approved" (template not filled in)');
-    if (!str(s.reviewer))
-        errors.push("reviewer missing");
-    if (!str(s.approvedBy))
-        errors.push("approvedBy missing");
-    if (!str(s.terms))
-        errors.push("terms missing");
-    if (typeof s.reviewDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(s.reviewDate))
-        errors.push("reviewDate must be YYYY-MM-DD");
-    const j = s.jurisdictionsExcluded;
-    if (!Array.isArray(j) || j.length === 0 || !j.every((c) => /^[A-Z]{2}$/.test(String(c))))
-        errors.push("jurisdictionsExcluded must list ISO 3166-1 alpha-2 codes (decided by counsel)");
-    const g = s.geoBlocking;
-    if (!g || (g.layer !== "cloudflare" && g.layer !== "caddy") || !str(g.countryHeader))
-        errors.push("geoBlocking.layer (cloudflare | caddy) and geoBlocking.countryHeader required");
-    if (!Array.isArray(s.issuers) || s.issuers.length === 0 || !s.issuers.every(str))
-        errors.push("issuers missing");
-    return errors.length ? { ok: false, errors } : { ok: true, signoff: x };
-}
-/**
- * Whether stock pairs are on. Devnet: always (TEST stocks). Mainnet: only when the build or
- * deployment flag is "on" AND a valid legal sign-off is recorded. Anything else: off.
- */
-export function stocksGate(a) {
-    if (stockCluster(a.cluster) === "devnet")
-        return { enabled: true, mode: "test", reason: "devnet TEST stocks (no value, not securities)" };
-    return stocksGateLive(a);
-}
-/**
- * `stocksGate` without its devnet branch (devnet is off here; every other cluster gets the same
- * answer), so a mainnet bundle that calls only this one carries no devnet TEST-stock copy.
- */
-export function stocksGateLive(a) {
-    const c = stockCluster(a.cluster);
-    if (c !== "mainnet")
-        return { enabled: false, mode: "off", reason: `no stock list for ${a.cluster}` };
-    if (a.mainnetFlag !== "on")
-        return { enabled: false, mode: "off", reason: "stock pairs are off on mainnet (flag not set)" };
-    const v = validateLegalSignoff(a.signoff);
-    if (!v.ok)
-        return {
-            enabled: false,
-            mode: "off",
-            reason: `stock pairs are off on mainnet: legal sign-off invalid (${v.errors.join("; ")})`,
-        };
-    return { enabled: true, mode: "live", reason: `legal sign-off ${v.signoff.reviewDate}` };
 }
 //# sourceMappingURL=stocks.js.map

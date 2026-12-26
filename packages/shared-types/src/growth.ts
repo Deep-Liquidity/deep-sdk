@@ -1,5 +1,5 @@
 /**
- * Growth (docs/GROWTH.md, owner request 2026-10-22): invite links, follow suggestions, public
+ * Growth (docs/GROWTH.md): invite links, follow suggestions, public
  * token community previews and live voice rooms. Served by apps/social; every figure is a
  * stored row or the main API's indexer, never an estimate.
  *

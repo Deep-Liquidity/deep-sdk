@@ -26,6 +26,8 @@ export interface LaunchParams {
 }
 
 const UNIT = 10n ** 6n; // 6 decimals
+const U64_MAX = (1n << 64n) - 1n;
+const U128_MAX = (1n << 128n) - 1n;
 
 /**
  * Default "Deep" parameters (devnet).
@@ -48,8 +50,8 @@ export const DEFAULT_LAUNCH_PARAMS: LaunchParams = {
 /**
  * Multi-quote curves (docs/MULTI_QUOTE.md): the curve math is unit-agnostic. A curve quoted in
  * a token (DEEP, USDC, ...) uses the same token-side parameters and fees as `base` with the
- * quote-side virtual reserve `initialVirtualQuote` (QuoteConfig.initial_virtual_quote, quote
- * base units) in place of `initialVirtualSol`. Every `*Sol*` amount of such a curve
+ * quote-side virtual reserve `initialVirtualQuote` (`quoteStartValue` at launch, quote base
+ * units) in place of `initialVirtualSol`. Every `*Sol*` amount of such a curve
  * (reserves, `solIn`, `solOut`, fees, graduation) is then in quote base units: integer math,
  * fees rounded up and outputs down exactly as for SOL, whatever the quote's decimals.
  */
@@ -58,6 +60,44 @@ export function launchParamsForQuote(
   initialVirtualQuote: bigint,
 ): LaunchParams {
   return { ...base, initialVirtualSol: initialVirtualQuote };
+}
+
+/**
+ * A token curve's start may be at most this factor above or below the reference
+ * (`QuoteConfig.initial_virtual_quote`). Mirrors deep-curve `math::START_VALUE_BAND`.
+ */
+export const START_VALUE_BAND = 2n;
+
+/**
+ * The quote-side virtual reserve a token curve starts with, computed by the program at launch
+ * (docs/MULTI_QUOTE.md 8): `ceil(initialVirtualSol * solPriceX32 / 2^32)`, with `solPriceX32`
+ * the route pool's average price of a lamport in quote base units (Q32.32). Rounds UP:
+ * never below the SOL equivalent at the price given. That price is an average over up to 15 s
+ * slots, so the start can still be up to about 1.6% under the pool's true average. Mirrors
+ * deep-curve `math::quote_start_value` exactly, errors included (shared vectors: `quoteStart` in
+ * fixtures/curve-vectors.json).
+ */
+export function quoteStartValue(initialVirtualSol: bigint, solPriceX32: bigint): bigint {
+  if (
+    initialVirtualSol < 0n ||
+    initialVirtualSol > U64_MAX ||
+    solPriceX32 < 0n ||
+    solPriceX32 > U128_MAX
+  )
+    throw new CurveMathError("Overflow", "start value input out of range");
+  if (initialVirtualSol === 0n || solPriceX32 === 0n)
+    throw new CurveMathError("InvalidParams", "start value needs a price and a SOL start");
+  const product = initialVirtualSol * solPriceX32;
+  // the program's checked u128 steps: the product, then the ceiling's `a + b`
+  if (product + (1n << 32n) > U128_MAX) throw new CurveMathError("Overflow", "start value");
+  const start = ceilDiv(product, 1n << 32n);
+  if (start > U64_MAX) throw new CurveMathError("Overflow", "start value out of u64 range");
+  return start;
+}
+
+/** `reference / 2 <= start <= reference * 2`: outside it the program refuses the launch. */
+export function startValueInBand(start: bigint, reference: bigint): boolean {
+  return start * START_VALUE_BAND >= reference && start <= reference * START_VALUE_BAND;
 }
 
 export function validateLaunchParams(p: LaunchParams): void {
@@ -87,8 +127,6 @@ export function validateLaunchParams(p: LaunchParams): void {
  * `floor(sqrt(amount0 * amount1))` must be above it.
  */
 export const MIN_POOL_LIQUIDITY = 100n;
-
-const U64_MAX = (1n << 64n) - 1n;
 
 /**
  * Launch parameters under which EVERY curve can graduate. Mirrors deep-curve
