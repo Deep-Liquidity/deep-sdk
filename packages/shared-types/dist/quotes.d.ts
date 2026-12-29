@@ -110,6 +110,57 @@ export declare const PYTH_USDT_USD_FEED_ID = "2b89b9dc8fdf9f34709a5b106b472f0f39
  */
 export declare const ZEC_QUOTE_MINT_MAINNET = "A7bdiYdS5GjqGFtxf17ppRHtDKPkkRqbKtR27dxvQXaS";
 /**
+ * Narrative pairs (docs/NARRATIVE_PAIRS.md): coins launched on DEEP that other coins may be
+ * launched against, the way they are launched against SOL or DEEP.
+ *
+ * THE ONE PLACE A NARRATIVE PAIR IS WRITTEN. An entry here is spread into `QUOTE_ASSETS`
+ * below, so the API lists the coins paired with it (on mainnet a pair that is not in the
+ * registry is treated as a stock and its coins are in no list), the apps price and format its
+ * amounts, and the Launch form offers it once its on-chain `QuoteConfig` allows launches.
+ * The published SDK keeps its own list of mints (`DEEP_QUOTE_MINTS`, packages/sdk/src/quotes.ts,
+ * it cannot import this package): apps/api/test/quote-registry.test.ts fails until the mint is
+ * there too.
+ *
+ * A pair is priced through its own DeepSwap graduation pool against SOL, so only a graduated,
+ * SOL-paired coin can be listed (docs/NARRATIVE_PAIRS.md "Minimums").
+ */
+export interface NarrativePair {
+    /** The coin's mint (base58), mainnet. */
+    mint: string;
+    symbol: string;
+    name: string;
+    decimals: number;
+    /** Four quick buy amounts in whole coins, smallest first. */
+    quickBuy: readonly [string, string, string, string];
+    /** The day the coin was checked against every minimum in the doc ("YYYY-MM-DD"). */
+    checkedOn: string;
+}
+/** Mainnet. Empty: no narrative pair is open. */
+export declare const NARRATIVE_PAIRS: readonly NarrativePair[];
+/** At most this many narrative pairs are open at a time (owner, 2026-12-26). */
+export declare const MAX_NARRATIVE_PAIRS = 5;
+/**
+ * The deploy slot of the last mainnet deep-curve that starts a coin at the number stored in its
+ * pair's QuoteConfig. Every later one works the start out at launch (docs/MULTI_QUOTE.md 8,
+ * curve upgrade #28). On a narrative pair the stored number would start new coins at a wrong
+ * value as soon as the main coin's price moves.
+ */
+export declare const LAST_STORED_START_SLOT_MAINNET = 474642434;
+/**
+ * Curve upgrade #28 as it was EXECUTED on mainnet: the slot in deep-curve's program data account
+ * and the signature that executed it. Null until then, and while it is null no narrative pair
+ * opens: `pnpm check:stack` fails on one (every deploy runs it first, and it reads the slot from
+ * the chain too), and `QUOTE_ASSETS` below leaves it out. An approved or queued proposal is not
+ * an executed one.
+ */
+export interface StartAtLaunchUpgrade {
+    slot: number;
+    signature: string;
+}
+export declare const START_AT_LAUNCH_UPGRADE: StartAtLaunchUpgrade | null;
+/** Why these narrative pairs may not go out; empty when they may (always, with no pair). */
+export declare function narrativePairProblems(pairs?: readonly NarrativePair[], upgrade?: StartAtLaunchUpgrade | null): string[];
+/**
  * Approved quote assets per cluster, SOL first. Devnet is SOL only: no devnet DEEP mint is
  * documented, and the stablecoins are mainnet entries (a devnet entry needs a real devnet
  * mint and its QuoteConfig first). Public web files carry this list, so no stock is on it: those
@@ -123,6 +174,11 @@ export declare function quoteAssets(cluster: string): readonly ListedQuoteAsset[
  * "SOL" / "sol" and the symbol of any listed quote (case-insensitive) as well as its mint.
  */
 export declare function findQuoteAsset(cluster: string, mintOrSymbol: string): ListedQuoteAsset | null;
+/**
+ * The well-known tokens Swap trades with each other through a router (docs/ANY_SWAP.md), in the
+ * order the app lists them. Named one by one: a new pair asset does not join by being listed above.
+ */
+export declare const SWAP_TOKENS_MAINNET: readonly ListedQuoteAsset[];
 /** An asset of `list` by its mint or (case-insensitive) symbol. */
 export declare function pickQuote<T extends QuoteAsset>(list: readonly T[], mintOrSymbol: string): T | null;
 /** A listed asset by its mint on any cluster (mints are unique), or null. */

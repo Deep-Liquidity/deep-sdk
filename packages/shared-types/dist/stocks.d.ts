@@ -44,6 +44,10 @@ export declare const STOCK_QUOTES_MAINNET: readonly StockQuote[];
 export declare const STOCK_QUOTES: Record<StockCluster, readonly StockQuote[]>;
 /** "devnet" | "mainnet" for a cluster name; null for localnet or anything unknown. */
 export declare function stockCluster(cluster: string): StockCluster | null;
+/** Who finds the route of a stock trade. */
+export type StockRouter = "jupiter" | "routerhouse";
+/** DEEP's fee on a routed stock trade, bps of the SOL leg (rounded up). Same as the trade bot. */
+export declare const STOCK_ROUTE_FEE_BPS = 100;
 /** What GET /v1/stocks answers. */
 export interface StocksResponse {
     cluster: string;
@@ -57,6 +61,10 @@ export interface StocksResponse {
     pairs: PairSummary[];
     /** The listed stocks a token can be launched against (empty when off). */
     launchQuotes: QuoteAsset[];
+    /** Who routes a trade; only while stocks trade. An older server sends none: Jupiter. */
+    router?: StockRouter;
+    /** Listed stocks the router can't trade now, by mint, with the reason for the visitor. */
+    closed?: Record<string, string>;
 }
 export declare function stockListing(cluster: string, mint: string): StockListing | undefined;
 export declare function stockQuote(cluster: string, mint: string): StockQuote | undefined;

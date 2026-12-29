@@ -36,12 +36,16 @@ export const NOTIFICATION_PREF_KEYS = [
     "friendTrades",
     "seasonRank",
     "chatBusy",
+    "calls",
+    "callsPush",
 ];
 export const DEFAULT_NOTIFICATION_PREFS = {
     copyAlerts: true,
     friendTrades: true,
     seasonRank: true,
     chatBusy: true,
+    calls: true,
+    callsPush: false,
 };
 /** The settings rows, in order, with the same words on the web and the phone. */
 export const NOTIFICATION_PREF_ROWS = [
@@ -73,7 +77,8 @@ export const NOTIFICATION_PREF_ROWS = [
 //   alerts, watches, push tokens, notifications and signals, sessions (all signed out), poll
 //   votes' identity (counts stay), points, referral attribution both ways, group memberships
 //   (admin passes to the next member), reactions, post-view records (view counts stay), and
-//   voice room roles. The wallet's messages, posts and comments stay in their rooms (other
+//   voice room roles, and its calls with their results, board rows, and other people's
+//   notifications about it (docs/SOCIAL.md). The wallet's messages, posts and comments stay in their rooms (other
 //   people's conversations) but their author becomes "Deleted user" with no wallet link; the
 //   wallet can sign in again later and start a fresh profile. On-chain data (trades, tokens) is
 //   not DEEP Social data and is untouched. Moderation records (reports and bans) are kept for

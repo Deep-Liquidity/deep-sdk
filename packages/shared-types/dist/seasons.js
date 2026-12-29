@@ -51,7 +51,7 @@ export function seasonRulesText(c) {
     const ord = (n) => (n === 1 ? "#1" : `#${n}`);
     const lines = [
         "A season runs from Monday 00:00 UTC to the next Monday 00:00 UTC.",
-        "Traders are ranked by realized result: SOL out minus SOL in of the positions they closed this week, from DEEP's indexer.",
+        "Traders are ranked by realized result: SOL out minus SOL in of the positions they closed this week on DEEP.",
         "Creators are ranked by launches that graduated this week.",
         `Trade at least ${sol(c.minVolumeLamports)} SOL this week to qualify for a trader prize.`,
         ...(c.creatorMinGraduated > 0

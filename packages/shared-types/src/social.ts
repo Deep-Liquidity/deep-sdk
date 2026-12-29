@@ -10,6 +10,7 @@
 import type { LinkedIdentity } from "./social-login.js";
 import type { Comment, FeedEvent, Post } from "./social-feed.js";
 import type { CircleEvent, OnlineVisibility } from "./social-friends.js";
+import type { Call, CallRealtimeEvent, CallSignalEvent } from "./social-calls.js";
 import type { ExtrasRealtimeEvent } from "./social-extras.js";
 import type {
   AlertSignalEvent,
@@ -147,18 +148,29 @@ export interface NotificationPrefs {
   friendTrades: boolean;
   seasonRank: boolean;
   chatBusy: boolean;
+  /**
+   * Calls (social-calls.ts): a call by someone this account follows, in the app. On by
+   * default; nothing is produced while Calls are off at the server.
+   */
+  calls: boolean;
+  /** The same as a phone notification. Off by default (docs/CALLS.md "Telling followers"). */
+  callsPush: boolean;
 }
 export const NOTIFICATION_PREF_KEYS = [
   "copyAlerts",
   "friendTrades",
   "seasonRank",
   "chatBusy",
+  "calls",
+  "callsPush",
 ] as const satisfies readonly (keyof NotificationPrefs)[];
 export const DEFAULT_NOTIFICATION_PREFS: Readonly<NotificationPrefs> = {
   copyAlerts: true,
   friendTrades: true,
   seasonRank: true,
   chatBusy: true,
+  calls: true,
+  callsPush: false,
 };
 /** The settings rows, in order, with the same words on the web and the phone. */
 export const NOTIFICATION_PREF_ROWS: readonly {
@@ -219,7 +231,8 @@ export interface Me extends Profile {
 //   alerts, watches, push tokens, notifications and signals, sessions (all signed out), poll
 //   votes' identity (counts stay), points, referral attribution both ways, group memberships
 //   (admin passes to the next member), reactions, post-view records (view counts stay), and
-//   voice room roles. The wallet's messages, posts and comments stay in their rooms (other
+//   voice room roles, and its calls with their results, board rows, and other people's
+//   notifications about it (docs/SOCIAL.md). The wallet's messages, posts and comments stay in their rooms (other
 //   people's conversations) but their author becomes "Deleted user" with no wallet link; the
 //   wallet can sign in again later and start a fresh profile. On-chain data (trades, tokens) is
 //   not DEEP Social data and is untouched. Moderation records (reports and bans) are kept for
@@ -335,12 +348,16 @@ export type ReportTarget =
   | { kind: "voice"; mint: string; wallet: string }
   /** A feed post or a comment on one (social-feed.ts, wave 3). */
   | { kind: "post"; id: string }
-  | { kind: "comment"; id: string };
+  | { kind: "comment"; id: string }
+  /** A call (social-calls.ts). 404 while Calls are switched off at the server. */
+  | { kind: "call"; id: string };
 export interface ReportInput {
   target: ReportTarget;
-  reason: "spam" | "scam" | "abuse" | "impersonation" | "other";
+  /** "misleading" ("Misleading call") is accepted for a call only. */
+  reason: "spam" | "scam" | "abuse" | "impersonation" | "other" | "misleading";
   note?: string;
 }
+/** "remove-call" is for a reported call only: it leaves every list and the board. */
 
 // ── Notifications ───────────────────────────────────────────────────────────────────────
 // GET  /v1/notifications ?cursor → Page<Notification>    POST /v1/notifications/read → 204
@@ -393,4 +410,8 @@ export type RealtimeEvent =
   /** Growth (social-signals.ts): growth signals on user#*, ignored by older clients. */
   | GrowthSignalEvent
   /** Price alerts (social-signals.ts): alert signals on user#*, ignored by older clients. */
-  | AlertSignalEvent;
+  | AlertSignalEvent
+  /** Calls (social-calls.ts): on token:* and on followers' user#*; ignored by older clients. */
+  | CallRealtimeEvent
+  /** A call notification (social-calls.ts) on user#*, ignored by older clients. */
+  | CallSignalEvent;

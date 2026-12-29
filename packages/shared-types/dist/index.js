@@ -55,8 +55,10 @@ export * from "./social-extras.js";
 export * from "./token-social.js";
 export * from "./token-safety.js";
 export * from "./portfolio.js";
+export * from "./locks.js";
 export * from "./social-friends.js";
 export * from "./social-login.js";
+export * from "./social-calls.js";
 /**
  * Every token launched on DEEP gets a mint address that ends in this (base58, exact case)
  * whenever a pre-ground keypair is available. The one place the suffix is written.

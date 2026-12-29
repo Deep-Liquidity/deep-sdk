@@ -22,11 +22,17 @@ export interface HookTransfer {
     authority: PublicKey;
     /** The amount, for hooks whose extra accounts depend on it (most do not). */
     amount?: bigint;
+    /**
+     * For a destination the same transaction creates: the data it will have. Hooks that derive an
+     * account from the destination's data cannot be resolved without it. A hook that reads past
+     * this data makes the call throw.
+     */
+    newDestinationData?: Uint8Array;
 }
 /**
  * The accounts to pass as `hookAccounts` for the given transfers: for each mint with an active
- * hook, the hook program, its validation account and the extra accounts it resolves to (read
- * from chain). Empty when no mint has a hook. Duplicates are merged (writable wins); signer
+ * hook, the hook program and, when it has one, its validation account and the extra accounts it
+ * resolves to (read from chain). Empty when no mint has a hook. Duplicates are merged (writable wins); signer
  * flags are never set (deep-amm passes them on as non-signers).
  */
 export declare function resolveTransferHookAccounts(connection: Connection, transfers: HookTransfer[], commitment?: Commitment): Promise<AccountMeta[]>;

@@ -28,6 +28,7 @@ export * from "./creator-links.js";
 export * from "./squads.js";
 export * from "./genesis.js";
 export * from "./confirm.js";
+export * from "./send-signed.js";
 export * from "./error-codes.js";
 export * from "./fee-vault.js";
 export * from "./merkle.js";
@@ -45,6 +46,12 @@ export * from "./quote.js";
 export * from "./start-value.js";
 export * from "./winddown.js";
 export * from "./routed.js";
+export * from "./locker.js";
+export * from "./locker-stand.js";
+export * from "./locker-words.js";
+export * from "./locker-history.js";
+export * from "./locker-send.js";
+export * from "./locker-facts.js";
 const enc = new TextEncoder();
 // ───────────── PDAs ─────────────
 export function configPda(programId = DEEP_CURVE_PROGRAM_ID) {

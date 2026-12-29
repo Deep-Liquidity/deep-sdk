@@ -23,10 +23,27 @@ export function transferHookProgramOf(mint, account) {
         return null;
     return hook.programId;
 }
+/** `connection`, but with `t.destination` answered from `t.newDestinationData` when given. */
+function withNewDestination(connection, t) {
+    const data = t.newDestinationData;
+    if (!data)
+        return connection;
+    const account = {
+        owner: TOKEN_2022_PROGRAM_ID,
+        data: Buffer.from(data),
+        lamports: 1,
+        executable: false,
+    };
+    // the only call addExtraAccountMetasForExecute makes
+    const getAccountInfo = (key, commitment) => key.equals(t.destination)
+        ? Promise.resolve(account)
+        : connection.getAccountInfo(key, commitment);
+    return { getAccountInfo };
+}
 /**
  * The accounts to pass as `hookAccounts` for the given transfers: for each mint with an active
- * hook, the hook program, its validation account and the extra accounts it resolves to (read
- * from chain). Empty when no mint has a hook. Duplicates are merged (writable wins); signer
+ * hook, the hook program and, when it has one, its validation account and the extra accounts it
+ * resolves to (read from chain). Empty when no mint has a hook. Duplicates are merged (writable wins); signer
  * flags are never set (deep-amm passes them on as non-signers).
  */
 export async function resolveTransferHookAccounts(connection, transfers, commitment) {
@@ -56,8 +73,11 @@ export async function resolveTransferHookAccounts(connection, transfers, commitm
             ],
             data: Buffer.alloc(0),
         });
-        await addExtraAccountMetasForExecute(connection, ix, hook, t.source, t.mint, t.destination, t.authority, t.amount ?? 0n, commitment);
+        await addExtraAccountMetasForExecute(withNewDestination(connection, t), ix, hook, t.source, t.mint, t.destination, t.authority, t.amount ?? 0n, commitment);
         metas.push(...ix.keys.slice(4));
+        // A hook without a validation account needs no extras, and spl-token then appends nothing,
+        // but the transfer still calls the hook program.
+        metas.push({ pubkey: hook, isSigner: false, isWritable: false });
     }
     return mergeHookAccounts(metas);
 }

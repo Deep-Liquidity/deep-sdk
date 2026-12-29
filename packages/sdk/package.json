@@ -1,7 +1,7 @@
 {
   "name": "@deepliquidity/sdk",
-  "version": "0.3.1",
-  "description": "TypeScript client for DEEP on Solana: deep-curve (launchpad bonding curve) and DeepSwap (deep-amm) PDAs, instructions, account and event decoders, and the programs IDLs.",
+  "version": "0.4.0",
+  "description": "TypeScript client for DEEP on Solana: deep-curve (launchpad bonding curve), DeepSwap (deep-amm), deep-rewards and the token locker (deep-locker): PDAs, instructions, account and event decoders, and the programs IDLs.",
   "license": "(MIT AND Apache-2.0)",
   "keywords": [
     "solana",
@@ -11,7 +11,9 @@
     "amm",
     "cpmm",
     "deepswap",
-    "sdk"
+    "sdk",
+    "token-lock",
+    "vesting"
   ],
   "homepage": "https://deepliquidity.fun",
   "repository": {
@@ -33,6 +35,36 @@
       "import": "./dist/creator-links.js",
       "default": "./dist/creator-links.js"
     },
+    "./locker": {
+      "types": "./dist/locker.d.ts",
+      "import": "./dist/locker.js",
+      "default": "./dist/locker.js"
+    },
+    "./locker-facts": {
+      "types": "./dist/locker-facts.d.ts",
+      "import": "./dist/locker-facts.js",
+      "default": "./dist/locker-facts.js"
+    },
+    "./locker-history": {
+      "types": "./dist/locker-history.d.ts",
+      "import": "./dist/locker-history.js",
+      "default": "./dist/locker-history.js"
+    },
+    "./locker-send": {
+      "types": "./dist/locker-send.d.ts",
+      "import": "./dist/locker-send.js",
+      "default": "./dist/locker-send.js"
+    },
+    "./locker-stand": {
+      "types": "./dist/locker-stand.d.ts",
+      "import": "./dist/locker-stand.js",
+      "default": "./dist/locker-stand.js"
+    },
+    "./locker-words": {
+      "types": "./dist/locker-words.d.ts",
+      "import": "./dist/locker-words.js",
+      "default": "./dist/locker-words.js"
+    },
     "./idl/deep_curve.json": "./idl/deep_curve.json",
     "./idl/deep_amm.json": "./idl/deep_amm.json",
     "./idl/deep_rewards.json": "./idl/deep_rewards.json",
@@ -52,7 +84,7 @@
     "node": ">=22"
   },
   "dependencies": {
-    "@deepliquidity/curve-math": "^0.3.1",
+    "@deepliquidity/curve-math": "^0.4.0",
     "@noble/hashes": "^2.4.0",
     "@solana/spl-token": "^0.4.15",
     "@solana/web3.js": "^1.99.0",

@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.4.0: the token locker
+
+The deep-curve release that 0.3.0 prepared for is live on mainnet since 2026-12-27: where the 0.3.0
+notes below say "the next release", they mean that one.
+
+0.3.0 was never published to npm. 0.4.0 holds everything listed under 0.3.1 and 0.3.0 below. A
+minor version: it adds a program and new exports, and takes nothing away from 0.3.1.
+
+Added
+
+- **deep-locker** (`DXm7s11SivWZWULcAP8BaBhYiEYd4gwypxb8xvLr8WJ7`, on mainnet since 2026-12-25, not
+  audited): time locks and vesting for tokens and DeepSwap LP tokens. From the index and by path
+  (`/locker`, `/locker-stand`, `/locker-history`, `/locker-send`, `/locker-words`,
+  `/locker-facts`):
+  - `DEEP_LOCKER_PROGRAM_ID`, `lockPda`, `lockVaultPda`, `LOCK_FEE_LAMPORTS`, `LOCKER_ERRORS`.
+  - `createLockIx`, `createTimeLockIx`, `claimLockIx`, `closeLockIx`, `finalClaimLockIxs`,
+    `extendLockIx`, `proposeLockBeneficiaryIx`, `acceptLockBeneficiaryIx`; `createIxs`,
+    `claimIxs`, `quoteCreate`, `quoteClaim`, `quoteLockReceived` (simulate, then sign what was
+    shown as the least that must arrive).
+  - `decodeLock`, `decodeLockerEvent`, `lockVestedAmount`, `lockClaimable`, `lockRisks`,
+    `lockRefusal`, `lockStanding`, `lockedBps`, `locksIn`, `lockActs`.
+  - The words DEEP's own screens and bots use for a lock (`locker-words`, `locker-facts`).
+- `sendSigned(connection, raw, options)`: broadcast a signed transaction and always get its
+  signature, also when the RPC's answer is lost. It throws only when the node tested the transaction
+  and refused it, so a trade that did go out is never taken for one that did not. `signatureOf` and
+  `refusedBeforeSend` are the parts of it.
+- `confirmByPolling`: `stopped` ends the wait with `ConfirmStoppedError`, `onContact` tells when the
+  network stops answering, `maxOutageMs: Infinity` never gives up. A transaction the network has seen
+  but not confirmed yet is no longer reported as expired.
+- `@deepliquidity/shared-types` 0.4.0 adds the shapes of the DEEP API's lock answers (`LockSummary`,
+  `LockPage`, `LockEvent`, `LockHistory`, `LockOne`, `MintLockStanding`, `LockStandings`,
+  `LockFilter`, `LockSort`) and of Calls on DEEP Social (`Call`, `CallResult`, `CallPage`,
+  `CallFeed`, `CallHorizon`, `CallBoard`, `CallBoards`, `CallEligibility`, `CallCreate`,
+  `CallRealtimeEvent`, `CallNotice`).
+- The README names all four program ids and the three IDL files.
+
+Not in this version: an IDL file for deep-locker. The functions above are pinned to the program's
+account structs by its own test vectors.
+
 ## 0.3.1: public instruction set only
 
 Everything in 0.3.0 below, plus one change. 0.3.0 was not published: go from 0.2.0 straight to 0.3.1.
@@ -17,7 +56,7 @@ Everything in 0.3.0 below, plus one change. 0.3.0 was not published: go from 0.2
 - `@deepliquidity/shared-types`: the fee vault status type is named `FeeVaultStatus`.
 - `@deepliquidity/curve-math`: curve, DeepSwap and start-value maths only.
 
-## 0.3.0: ready for the next deep-curve release
+## 0.3.0: ready for the next deep-curve release (not published; part of 0.3.1 and 0.4.0)
 
 Works with the programs live today and with the next deep-curve release. Install it before that
 release.
@@ -60,12 +99,15 @@ Added
 - `checkSignedTx` / `snapshotTx`: check that a wallet returned the transaction you gave it, apart
   from the priority-fee instructions wallets add.
 - `MAX_SUPPORTED_TX_VERSION`: pass it to `getTransaction`, so version 1 transactions are read too.
-- `formatUnits`: base units as a decimal string, without floating point.
+- `formatUnits(amount, decimals, maxFraction)`: base units as text, integer math only; a non-zero
+  amount never reads as 0.
 - Reads and instructions for a token-pair curve that cannot go on (`shortMarkPda`, `curvePool`,
   `markCurveShortIx`, `windDownCurveIx`, `exitCurveIx`, …) and their events. They belong to the
   next release and to tokenized stocks as a pair, which are not live.
 - `createQuoteConfigIx`, `queueQuoteConfigUpdateIx` and `applyQuoteConfigUpdateIx` append deep-amm's
   allow entry of the mint; `createTokenV2Ix` and `graduateV2Ix` do so for every Token-2022 quote.
+- `windDownReadyAt` also needs the mark's `kind`: a shortage keeps the class it was marked with.
+  `exitCurveIx`'s `userQuote` may be another wallet's account (`InvalidExitAccount`, 6069).
 - `examples/create-token.ts`: a launch on SOL or on a pair token, simulated on mainnet.
 - The IDLs are those of the next release. Every instruction, account and event of the programs live
   today is in them unchanged, apart from the extra accounts above.

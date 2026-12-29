@@ -15,6 +15,8 @@
  * this package); apps/api/test/quote-registry.test.ts keeps the two in agreement.
  */
 
+// No import here: `pnpm check:stack` and the media scripts load this file in plain Node.
+
 export type QuoteCluster = "mainnet-beta" | "devnet";
 
 /**
@@ -127,6 +129,86 @@ export const PYTH_USDT_USD_FEED_ID =
 export const ZEC_QUOTE_MINT_MAINNET = "A7bdiYdS5GjqGFtxf17ppRHtDKPkkRqbKtR27dxvQXaS";
 
 /**
+ * Narrative pairs (docs/NARRATIVE_PAIRS.md): coins launched on DEEP that other coins may be
+ * launched against, the way they are launched against SOL or DEEP.
+ *
+ * THE ONE PLACE A NARRATIVE PAIR IS WRITTEN. An entry here is spread into `QUOTE_ASSETS`
+ * below, so the API lists the coins paired with it (on mainnet a pair that is not in the
+ * registry is treated as a stock and its coins are in no list), the apps price and format its
+ * amounts, and the Launch form offers it once its on-chain `QuoteConfig` allows launches.
+ * The published SDK keeps its own list of mints (`DEEP_QUOTE_MINTS`, packages/sdk/src/quotes.ts,
+ * it cannot import this package): apps/api/test/quote-registry.test.ts fails until the mint is
+ * there too.
+ *
+ * A pair is priced through its own DeepSwap graduation pool against SOL, so only a graduated,
+ * SOL-paired coin can be listed (docs/NARRATIVE_PAIRS.md "Minimums").
+ */
+export interface NarrativePair {
+  /** The coin's mint (base58), mainnet. */
+  mint: string;
+  symbol: string;
+  name: string;
+  decimals: number;
+  /** Four quick buy amounts in whole coins, smallest first. */
+  quickBuy: readonly [string, string, string, string];
+  /** The day the coin was checked against every minimum in the doc ("YYYY-MM-DD"). */
+  checkedOn: string;
+}
+
+/** Mainnet. Empty: no narrative pair is open. */
+export const NARRATIVE_PAIRS: readonly NarrativePair[] = [];
+
+/** At most this many narrative pairs are open at a time (owner, 2026-12-26). */
+export const MAX_NARRATIVE_PAIRS = 5;
+
+/**
+ * The deploy slot of the last mainnet deep-curve that starts a coin at the number stored in its
+ * pair's QuoteConfig. Every later one works the start out at launch (docs/MULTI_QUOTE.md 8,
+ * curve upgrade #28). On a narrative pair the stored number would start new coins at a wrong
+ * value as soon as the main coin's price moves.
+ */
+export const LAST_STORED_START_SLOT_MAINNET = 474_642_434;
+
+/**
+ * Curve upgrade #28 as it was EXECUTED on mainnet: the slot in deep-curve's program data account
+ * and the signature that executed it. Null until then, and while it is null no narrative pair
+ * opens: `pnpm check:stack` fails on one (every deploy runs it first, and it reads the slot from
+ * the chain too), and `QUOTE_ASSETS` below leaves it out. An approved or queued proposal is not
+ * an executed one.
+ */
+export interface StartAtLaunchUpgrade {
+  slot: number;
+  signature: string;
+}
+export const START_AT_LAUNCH_UPGRADE: StartAtLaunchUpgrade | null = null;
+
+/** Why these narrative pairs may not go out; empty when they may (always, with no pair). */
+export function narrativePairProblems(
+  pairs: readonly NarrativePair[] = NARRATIVE_PAIRS,
+  upgrade: StartAtLaunchUpgrade | null = START_AT_LAUNCH_UPGRADE,
+): string[] {
+  if (!pairs.length) return [];
+  const found: string[] = [];
+  if (!upgrade)
+    found.push(
+      "NARRATIVE_PAIRS is not empty, but START_AT_LAUNCH_UPGRADE says curve upgrade #28 is not executed: new coins would start at a wrong value",
+    );
+  else if (
+    !(upgrade.slot > LAST_STORED_START_SLOT_MAINNET) ||
+    !/^[1-9A-HJ-NP-Za-km-z]{86,88}$/.test(upgrade.signature)
+  )
+    found.push(
+      `START_AT_LAUNCH_UPGRADE is not the executed upgrade: it needs its signature and a slot after ${LAST_STORED_START_SLOT_MAINNET}`,
+    );
+  if (pairs.length > MAX_NARRATIVE_PAIRS)
+    found.push(`${pairs.length} narrative pairs, and at most ${MAX_NARRATIVE_PAIRS} may be open`);
+  for (const p of pairs)
+    if (!/^20\d\d-\d\d-\d\d$/.test(p.checkedOn))
+      found.push(`${p.symbol}: no day on which it passed the minimums (docs/NARRATIVE_PAIRS.md)`);
+  return found;
+}
+
+/**
  * Approved quote assets per cluster, SOL first. Devnet is SOL only: no devnet DEEP mint is
  * documented, and the stablecoins are mainnet entries (a devnet entry needs a real devnet
  * mint and its QuoteConfig first). Public web files carry this list, so no stock is on it: those
@@ -181,6 +263,15 @@ export const QUOTE_ASSETS: Readonly<Record<QuoteCluster, readonly ListedQuoteAss
       quickBuy: ["0.005", "0.01", "0.05", "0.1"],
       logo: "zec.svg",
     },
+    // Narrative pairs (NARRATIVE_PAIRS above): priced through their own pool against SOL, logo from
+    // DEEP's storage like DEEP's, offered once their on-chain QuoteConfig allows launches.
+    ...(narrativePairProblems().length ? [] : NARRATIVE_PAIRS).map((p): ListedQuoteAsset => ({
+      ...p,
+      native: false,
+      pricing: { kind: "sol-pool" },
+      launchable: true,
+      logo: null,
+    })),
   ],
   devnet: [SOL],
 };
@@ -200,6 +291,18 @@ export function quoteAssets(cluster: string): readonly ListedQuoteAsset[] {
 export function findQuoteAsset(cluster: string, mintOrSymbol: string): ListedQuoteAsset | null {
   return pickQuote(quoteAssets(cluster), mintOrSymbol);
 }
+
+/**
+ * The well-known tokens Swap trades with each other through a router (docs/ANY_SWAP.md), in the
+ * order the app lists them. Named one by one: a new pair asset does not join by being listed above.
+ */
+export const SWAP_TOKENS_MAINNET: readonly ListedQuoteAsset[] = [
+  "SOL",
+  "USDC",
+  "USDT",
+  "ZEC",
+  "DEEP",
+].map((s) => QUOTE_ASSETS["mainnet-beta"].find((q) => q.symbol === s)!);
 
 /** An asset of `list` by its mint or (case-insensitive) symbol. */
 export function pickQuote<T extends QuoteAsset>(

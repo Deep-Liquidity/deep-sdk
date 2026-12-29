@@ -534,6 +534,39 @@ export interface ProtocolStats {
   source: "indexer";
 }
 
+/** One side of DeepPairsSummary: how many accounts were summed, what they hold, as of which slot. */
+export interface DeepPairsHolding {
+  count: number;
+  /** DEEP, base units. */
+  amount: string;
+  /** The newest indexed state among the accounts summed; null when there is none. */
+  slot: number | null;
+}
+
+/**
+ * GET /v1/deep-pairs/summary: the DEEP that DEEP's own programs hold as a pairing asset right
+ * now (docs/DEEP_PAIRS_STORY.md). `curves`: the real DEEP reserves of bonding curves priced in
+ * DEEP that have not graduated. `pools`: the DEEP side of every DeepSwap pool that has DEEP as
+ * one of its two tokens (reserves net of accrued fees), graduation pools included. A graduated
+ * token's DEEP is counted once, in its pool. Both move with every trade; neither is a price, a
+ * value in dollars or a promise. Amounts are base units of `mint` as strings.
+ */
+export interface DeepPairsSummary {
+  /** DEEP's mint on this cluster, from the quote registry. */
+  mint: string;
+  symbol: string;
+  decimals: number;
+  curves: DeepPairsHolding;
+  pools: DeepPairsHolding;
+  /** curves.amount + pools.amount. */
+  total: string;
+  /** The newer of the two slots; null when nothing was summed. */
+  slot: number | null;
+  /** unix ms when computed. */
+  asOf: number;
+  source: "indexer";
+}
+
 export interface TokenHolder {
   owner: string;
   tokenAccount: string;
@@ -1062,8 +1095,10 @@ export * from "./social-extras.js";
 export * from "./token-social.js";
 export * from "./token-safety.js";
 export * from "./portfolio.js";
+export * from "./locks.js";
 export * from "./social-friends.js";
 export * from "./social-login.js";
+export * from "./social-calls.js";
 
 // ───────────── DEEP V1 fee vault (docs/V1_FEES.md, Phase 1) ─────────────
 

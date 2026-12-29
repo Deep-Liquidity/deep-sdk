@@ -145,6 +145,8 @@ export function stockCluster(cluster) {
         return "mainnet";
     return null;
 }
+/** DEEP's fee on a routed stock trade, bps of the SOL leg (rounded up). Same as the trade bot. */
+export const STOCK_ROUTE_FEE_BPS = 100;
 export function stockListing(cluster, mint) {
     const c = stockCluster(cluster);
     return c ? STOCK_REGISTRY[c].find((s) => s.mint === mint) : undefined;

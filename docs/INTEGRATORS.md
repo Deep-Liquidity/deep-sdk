@@ -10,6 +10,10 @@ public HTTP API.
 > reward model and rate chosen per token and per pool). Every mainnet pool is V1. Not audited.
 > Compute units and example results were measured before the mainnet launch with the same
 > instruction logic (sections 10 and 11).
+>
+> The token locker (deep-locker, `DXm7s11SivWZWULcAP8BaBhYiEYd4gwypxb8xvLr8WJ7`) is on mainnet since
+> 2026-12-25, not audited. This guide does not cover it yet: its functions are in `@deepliquidity/sdk` 0.4.0
+> (the package README, "Token locker").
 
 Where the numbers come from: program ids, PDAs and decoders from `@deepliquidity/sdk`; byte layouts,
 instruction account lists and error codes generated from the IDLs of all three programs; fee
@@ -18,13 +22,13 @@ accounts at initialisation (read the accounts for the current ones).
 
 ## 1. Packages, IDLs and API
 
-| What                   | Where                                                                                      |
-| ---------------------- | ------------------------------------------------------------------------------------------ |
-| TypeScript SDK         | `@deepliquidity/sdk` (PDAs, instructions, account + event decoders, quotes)                         |
-| Curve maths            | `@deepliquidity/curve-math` (BigInt, bit-for-bit with the Rust program)                             |
-| API types              | `@deepliquidity/shared-types`                                                                       |
-| Anchor IDLs (spec 0.1) | `idl/deep_curve.json`, `idl/deep_amm.json`; in the npm package `<sdk>/idl/deep_curve.json` |
-| HTTP API               | `https://api.deepliquidity.fun/v1/…`, OpenAPI 3.1 at `GET /v1/openapi.json`                |
+| What                   | Where                                                                                                               |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| TypeScript SDK         | `@deepliquidity/sdk` (PDAs, instructions, account + event decoders, quotes)                                                  |
+| Curve maths            | `@deepliquidity/curve-math` (BigInt, bit-for-bit with the Rust program)                                                      |
+| API types              | `@deepliquidity/shared-types`                                                                                                |
+| Anchor IDLs (spec 0.1) | `idl/deep_curve.json`, `idl/deep_amm.json`, `idl/deep_rewards.json`; in the npm package `<sdk>/idl/deep_curve.json` |
+| HTTP API               | `https://api.deepliquidity.fun/v1/…`, OpenAPI 3.1 at `GET /v1/openapi.json`                                         |
 
 The packages are on npm: `npm install @deepliquidity/sdk @deepliquidity/curve-math` (and
 `@deepliquidity/shared-types` for the API types).
@@ -980,13 +984,15 @@ swaps on three V1 pools, equal in every field.
 up). The SDK builds `swap_base_input` only; the accounts are the same 13 in the same order
 (see the IDL).
 
-### Referral share (approved partners)
+### Referral share (approved partners; in the live programs, not switched on yet)
 
-Partners DEEP has approved on chain earn a share of DEEP's own protocol fee on the trades they route
-(20% today, at most 50%), at no cost to the trader, by naming their referral account on each
-trade (`referrer` on `buyIx`, `sellIx`, `cpmmSwapBaseInputIx` and `cpmmSwapBaseOutputIx`). It
+Partners DEEP has approved on chain can earn a share of DEEP's own protocol fee on the trades they
+route (20% is planned, at most 50%), at no cost to the trader, by naming their referral account on
+each trade (`referrer` on `buyIx`, `sellIx`, `cpmmSwapBaseInputIx` and `cpmmSwapBaseOutputIx`). It
 stacks with the integrator fee below. A partner creates its referral accounts once with its own key;
-an account that is not approved is ignored and never fails a trade.
+an account that is not approved is ignored and never fails a trade. The programs on mainnet have
+it; the rate is 0 on both venues (read 2026-12-24), so nothing is paid yet. Read the rate now from
+the accounts (`Config` offset 219, `AmmConfig` offset 172) or from `GET /v1/integrations`.
 
 ### Token pairs: curves quoted in DEEP
 
@@ -1668,22 +1674,28 @@ Base `https://api.deepliquidity.fun`. The OpenAPI 3.1 document is served at
 `GET /v1/openapi.json` (`cache-control: public, max-age=300`); its parameters are the API's own
 validation schemas and its response schemas are tested against real responses.
 
-| Route                                                         | What                                                                           |
-| ------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `GET /v1/tokens`, `/v1/tokens/{mint}`                         | launches with curve state (indexed)                                            |
-| `GET /v1/tokens/{mint}/trades?limit=1..500`                   | curve trades, newest first                                                     |
-| `GET /v1/tokens/{mint}/candles?tf=&limit=1..1000`             | `1m 5m 15m 1h 4h 24h 7d` and seconds `1s 5s 15s 30s`                           |
-| `GET /v1/tokens/{mint}/stats`                                 | 24h stats, holders from chain, sanitized metadata                              |
-| `GET /v1/creators/{creator}/tokens`                           | a creator's launches                                                           |
-| `GET /v1/creators/{creator}/history?days=1..90`               | a creator's fees earned and volume, per token and bucket                       |
-| `GET /v1/traders/{wallet}/trades?limit=1..100`                | a wallet's curve and DeepSwap trades                                           |
-| `GET /v1/pools`, `/v1/pools/{address}/tvl`                    | graduation pools with on-chain LP status, TVL history                          |
-| `GET /v1/pairs`, `/v1/pairs/{address}`, `/trades`, `/candles` | every DeepSwap pool, any pair                                                  |
-| `GET /v1/stocks`                                              | tokenized stock listings (empty while off; 451 where stocks are not available) |
-| `GET /v1/stats`, `/v1/stats/tvl?days=1..90`                   | protocol totals, TVL history                                                   |
-| `GET /v1/stats/history?days=1..90`                            | trades, volume, launches, graduations per hour or day                          |
-| `GET /v1/price/sol`, `/v1/network`, `/v1/status`              | Pyth SOL/USD, cluster info, monitors + program hash check                      |
-| `GET /v1/ws` (WebSocket)                                      | `{"subscribe":"tokens"}` / `{"subscribe":"trades:<mint>"}`                     |
+| Route                                                         | What                                                                                     |
+| ------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `GET /v1/tokens`, `/v1/tokens/{mint}`                         | launches with curve state (indexed)                                                      |
+| `GET /v1/tokens/{mint}/trades?limit=1..500`                   | curve trades, newest first                                                               |
+| `GET /v1/tokens/{mint}/candles?tf=&limit=1..1000`             | `1m 5m 15m 1h 4h 24h 7d` and seconds `1s 5s 15s 30s`                                     |
+| `GET /v1/tokens/{mint}/stats`                                 | 24h stats, holders from chain, sanitized metadata                                        |
+| `GET /v1/creators/{creator}/tokens`                           | a creator's launches                                                                     |
+| `GET /v1/creators/{creator}/history?days=1..90`               | a creator's fees earned and volume, per token and bucket                                 |
+| `GET /v1/traders/{wallet}/trades?limit=1..100`                | a wallet's curve and DeepSwap trades                                                     |
+| `GET /v1/pools`, `/v1/pools/{address}/tvl`                    | graduation pools with on-chain LP status, TVL history                                    |
+| `GET /v1/pairs`, `/v1/pairs/{address}`, `/trades`, `/candles` | every DeepSwap pool, any pair                                                            |
+| `GET /v1/locks`, `/v1/locks/{address}/history`                | token and LP locks (`open: false`: locker not live yet)                                  |
+| `GET /v1/stocks`                                              | tokenized stock listings (empty while off; 451 where stocks are not available)           |
+| `GET /v1/stats`, `/v1/stats/tvl?days=1..90`                   | protocol totals, TVL history                                                             |
+| `GET /v1/stats/history?days=1..90`                            | trades, volume, launches, graduations per hour or day                                    |
+| `GET /v1/deep-pairs/summary`                                  | DEEP held in DEEP-paired curves and in DeepSwap pools with DEEP on one side              |
+| `GET /v1/fusion`, `/v1/fusion/{pool}`                         | pools with a coin launched on DEEP, against another or an approved asset (404 while off) |
+| `GET /v1/tokens/:mint/family`                                 | The coins launched on a coin, and what their curves and pools hold of it                 |
+| `GET /v1/tokens/originals`                                    | The first coin on DEEP with a ticker or a logo (`ticker`, `image`)                       |
+| `GET /v1/stats/fees?days=7\|30\|all`, `/v1/stats/rewards`     | DEEP's trade fees, and creator / holder reward fees, per UTC day and asset               |
+| `GET /v1/price/sol`, `/v1/network`, `/v1/status`              | Pyth SOL/USD, cluster info, monitors + program hash check                                |
+| `GET /v1/ws` (WebSocket)                                      | `{"subscribe":"tokens"}` / `{"subscribe":"trades:<mint>"}`                               |
 
 Rate limits (per client IP): **300 requests per minute** by default; `/v1/tokens/{mint}/stats` and `/v1/pools/{address}/tvl` **120 per minute**;
 `POST /v1/metadata` 10 per minute; `POST /v1/reports` 5 per minute; `POST /v1/launch/mint`

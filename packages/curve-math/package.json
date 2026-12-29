@@ -1,6 +1,6 @@
 {
   "name": "@deepliquidity/curve-math",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "Deterministic integer (BigInt) math for the DEEP bonding curve (deep-curve) and DeepSwap constant-product quotes. Mirrors the on-chain Rust bit for bit.",
   "license": "MIT",
   "keywords": [

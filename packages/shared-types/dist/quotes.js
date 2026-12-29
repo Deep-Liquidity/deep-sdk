@@ -45,6 +45,35 @@ export const PYTH_USDT_USD_FEED_ID = "2b89b9dc8fdf9f34709a5b106b472f0f39bb6ca9ce
  * mainnet 2026-12-22). Trades on Solana are public.
  */
 export const ZEC_QUOTE_MINT_MAINNET = "A7bdiYdS5GjqGFtxf17ppRHtDKPkkRqbKtR27dxvQXaS";
+/** Mainnet. Empty: no narrative pair is open. */
+export const NARRATIVE_PAIRS = [];
+/** At most this many narrative pairs are open at a time (owner, 2026-12-26). */
+export const MAX_NARRATIVE_PAIRS = 5;
+/**
+ * The deploy slot of the last mainnet deep-curve that starts a coin at the number stored in its
+ * pair's QuoteConfig. Every later one works the start out at launch (docs/MULTI_QUOTE.md 8,
+ * curve upgrade #28). On a narrative pair the stored number would start new coins at a wrong
+ * value as soon as the main coin's price moves.
+ */
+export const LAST_STORED_START_SLOT_MAINNET = 474_642_434;
+export const START_AT_LAUNCH_UPGRADE = null;
+/** Why these narrative pairs may not go out; empty when they may (always, with no pair). */
+export function narrativePairProblems(pairs = NARRATIVE_PAIRS, upgrade = START_AT_LAUNCH_UPGRADE) {
+    if (!pairs.length)
+        return [];
+    const found = [];
+    if (!upgrade)
+        found.push("NARRATIVE_PAIRS is not empty, but START_AT_LAUNCH_UPGRADE says curve upgrade #28 is not executed: new coins would start at a wrong value");
+    else if (!(upgrade.slot > LAST_STORED_START_SLOT_MAINNET) ||
+        !/^[1-9A-HJ-NP-Za-km-z]{86,88}$/.test(upgrade.signature))
+        found.push(`START_AT_LAUNCH_UPGRADE is not the executed upgrade: it needs its signature and a slot after ${LAST_STORED_START_SLOT_MAINNET}`);
+    if (pairs.length > MAX_NARRATIVE_PAIRS)
+        found.push(`${pairs.length} narrative pairs, and at most ${MAX_NARRATIVE_PAIRS} may be open`);
+    for (const p of pairs)
+        if (!/^20\d\d-\d\d-\d\d$/.test(p.checkedOn))
+            found.push(`${p.symbol}: no day on which it passed the minimums (docs/NARRATIVE_PAIRS.md)`);
+    return found;
+}
 /**
  * Approved quote assets per cluster, SOL first. Devnet is SOL only: no devnet DEEP mint is
  * documented, and the stablecoins are mainnet entries (a devnet entry needs a real devnet
@@ -100,6 +129,15 @@ export const QUOTE_ASSETS = {
             quickBuy: ["0.005", "0.01", "0.05", "0.1"],
             logo: "zec.svg",
         },
+        // Narrative pairs (NARRATIVE_PAIRS above): priced through their own pool against SOL, logo from
+        // DEEP's storage like DEEP's, offered once their on-chain QuoteConfig allows launches.
+        ...(narrativePairProblems().length ? [] : NARRATIVE_PAIRS).map((p) => ({
+            ...p,
+            native: false,
+            pricing: { kind: "sol-pool" },
+            launchable: true,
+            logo: null,
+        })),
     ],
     devnet: [SOL],
 };
@@ -115,6 +153,17 @@ export function quoteAssets(cluster) {
 export function findQuoteAsset(cluster, mintOrSymbol) {
     return pickQuote(quoteAssets(cluster), mintOrSymbol);
 }
+/**
+ * The well-known tokens Swap trades with each other through a router (docs/ANY_SWAP.md), in the
+ * order the app lists them. Named one by one: a new pair asset does not join by being listed above.
+ */
+export const SWAP_TOKENS_MAINNET = [
+    "SOL",
+    "USDC",
+    "USDT",
+    "ZEC",
+    "DEEP",
+].map((s) => QUOTE_ASSETS["mainnet-beta"].find((q) => q.symbol === s));
 /** An asset of `list` by its mint or (case-insensitive) symbol. */
 export function pickQuote(list, mintOrSymbol) {
     const upper = mintOrSymbol.toUpperCase();

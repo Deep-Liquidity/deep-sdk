@@ -12,10 +12,11 @@
   <a href="https://t.me/LaunchOnDL"><img alt="Telegram @LaunchOnDL" src="https://img.shields.io/badge/Telegram-%40LaunchOnDL-34F6A8?style=for-the-badge&logo=telegram&logoColor=white&labelColor=0E141A" /></a>
 </p>
 
-TypeScript client for **DEEP** on Solana: the **deep-curve** launchpad (bonding curves) and
-**DeepSwap** (the deep-amm constant-product AMM that graduated tokens move to). PDAs, instruction
-functions, account and event decoders, integer quotes that match the programs exactly, and the
-programs' Anchor IDLs.
+TypeScript client for **DEEP** on Solana: the **deep-curve** launchpad (bonding curves),
+**DeepSwap** (the deep-amm constant-product AMM that graduated tokens move to), **deep-rewards**
+(holder rewards) and the **token locker** (deep-locker: time locks and vesting for tokens and LP
+tokens). PDAs, instruction functions, account and event decoders, integer quotes that match the
+programs exactly, and the Anchor IDLs of deep-curve, deep-amm and deep-rewards.
 
 > **Status.** The programs are live on **Solana mainnet** (since 2026-10-08).
 > Nothing in this package sends transactions by itself.
@@ -34,11 +35,12 @@ npm install @deepliquidity/sdk @deepliquidity/curve-math @solana/web3.js
 ESM only, with TypeScript declarations. Works in Node ≥ 22 and in browser bundles: the package
 imports `Buffer` from the `buffer` package and never relies on a global `Buffer`.
 
-## Upgrading from 0.2 to 0.3
+## Upgrading from 0.2 to 0.4
 
-0.3.1 works with the programs live today and with the next deep-curve release. Update before that
-release: with 0.2.0, launches on a token pair and the graduation of a token-pair curve stop then.
-SOL launches, every buy, sell and swap, and claims keep working with 0.2.0.
+0.3.0 was never published: 0.4.0 holds its changes and adds the token locker (see "Token locker"
+below; nothing to change for it). The deep-curve release it was made for is live on mainnet since
+2026-12-27. With 0.2.0, launches on a token pair and the graduation of a token-pair curve no longer
+work; SOL launches, every buy, sell and swap, and claims still do.
 
 The one change you have to make is for launches on a token pair:
 
@@ -47,7 +49,7 @@ const quote = decodeQuoteConfig((await conn.getAccountInfo(quoteConfigPda(quoteM
 createTokenV2Ix({ ...launch, quoteMint, solRoutePool: quote.solRoutePool }); // new, required
 ```
 
-The new release prices the start of such a curve with that pool's average price, so a launch can
+The program prices the start of such a curve with that pool's average price, so a launch can
 also be refused when the pool has not traded enough: `launchStartValue` tells before you send. The
 [CHANGELOG](https://github.com/Deep-Liquidity/deep-sdk/blob/main/packages/sdk/CHANGELOG.md) has the
 full list, the new error codes and what left `@deepliquidity/shared-types`.
@@ -55,9 +57,16 @@ full list, the new error codes and what left `@deepliquidity/shared-types`.
 ## Program ids
 
 ```ts
-import { DEEP_CURVE_PROGRAM_ID, DEEP_AMM_PROGRAM_ID } from "@deepliquidity/sdk";
-// deep-curve 7czURwVLkQpcF1HVhhZU5GGzvPA8YniogZY1BhZHCDtA (mainnet)
-// deep-amm   HCrCy6bzHhZ1b6bXwQAucEFkKXyzYMh3hgAR8UPrYSEP (mainnet)
+import {
+  DEEP_AMM_PROGRAM_ID,
+  DEEP_CURVE_PROGRAM_ID,
+  DEEP_LOCKER_PROGRAM_ID,
+  DEEP_REWARDS_PROGRAM_ID,
+} from "@deepliquidity/sdk";
+// deep-curve   7czURwVLkQpcF1HVhhZU5GGzvPA8YniogZY1BhZHCDtA (mainnet)
+// deep-amm     HCrCy6bzHhZ1b6bXwQAucEFkKXyzYMh3hgAR8UPrYSEP (mainnet)
+// deep-rewards 4z2KpxUcdNFXFpzxKtcmTv6aDMqE4CMLCdbYExLYeDE2 (mainnet)
+// deep-locker  DXm7s11SivWZWULcAP8BaBhYiEYd4gwypxb8xvLr8WJ7 (mainnet, since 2026-12-25)
 ```
 
 ## Quick start: quote and build a curve buy
@@ -195,6 +204,40 @@ fees and rules as SOL, taken in that asset; the launch fee stays in SOL.
 
 Full list in the CHANGELOG; layouts, account lists and errors in docs/INTEGRATORS.md.
 
+## Token locker
+
+deep-locker holds tokens or DeepSwap LP tokens until a date (a time lock), or releases them
+evenly between a first date and an end (vesting). The program has no instruction to cancel or
+shorten a lock and no admin instruction; DEEP's multisig can upgrade it after a 48-hour wait that
+anyone can see. A new lock costs a flat `LOCK_FEE_LAMPORTS` (0.144 SOL), no percentage. The
+program has not been audited.
+
+```ts
+import { decodeLock, lockPda, lockRefusal, lockRisks } from "@deepliquidity/sdk";
+
+// before offering a lock: would the program refuse this mint, and what can its issuer still do?
+const mintInfo = (await conn.getAccountInfo(mint))!;
+const refusal = lockRefusal(mintInfo); // null, or the LOCKER_ERRORS name
+const risks = lockRisks(mintInfo); // freeze authority, transfer fee, transfer hook, …
+
+// read a lock and what its receiver can take out now
+const address = lockPda(creator, lockId, initialEndTs); // the end the lock was created with
+const lock = decodeLock((await conn.getAccountInfo(address))!.data);
+```
+
+- Build: `createLockIx`, `createTimeLockIx`, `claimLockIx`, `closeLockIx`, `finalClaimLockIxs`,
+  `extendLockIx`, `proposeLockBeneficiaryIx`, `acceptLockBeneficiaryIx`. Simulate first:
+  `quoteLockReceived`, `quoteCreate` and `quoteClaim` return what would arrive, which you then sign
+  as the least that must arrive (a token with a transfer fee delivers less than was sent).
+- Read: `decodeLock`, `lockVestedAmount`, `lockClaimable`, `decodeLockerEvent`, `LOCKER_ERRORS`;
+  `lockStanding` and `lockedBps` sum what the open locks of one mint hold back, from live vault
+  balances; `locksIn` and `lockActs` read a lock's history from a transaction's instructions, never from
+  log events.
+- A Token-2022 mint's issuer may keep powers over locked tokens: show `lockRisks` before a
+  lock is made, and never present such a lock as a guarantee.
+- The same modules by path: `@deepliquidity/sdk/locker`, `/locker-stand`, `/locker-history`,
+  `/locker-send`, `/locker-words`, `/locker-facts`.
+
 ## Events
 
 Solana keeps about 10 kB of log text per transaction and replaces the rest with `Log truncated`,
@@ -257,7 +300,10 @@ another program cannot spoof DEEP events. `examples/watch-launches.ts` puts all 
 ```ts
 import curveIdl from "@deepliquidity/sdk/idl/deep_curve.json" with { type: "json" };
 import ammIdl from "@deepliquidity/sdk/idl/deep_amm.json" with { type: "json" };
+import rewardsIdl from "@deepliquidity/sdk/idl/deep_rewards.json" with { type: "json" };
 ```
+
+The locker has no IDL file in this version: use the functions under "Token locker".
 
 Anchor IDL spec 0.1.0. The SDK's decoders are tested field by field against these files, and
 the files against live on-chain accounts.

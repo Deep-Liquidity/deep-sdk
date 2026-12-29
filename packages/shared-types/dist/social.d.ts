@@ -10,6 +10,7 @@
 import type { LinkedIdentity } from "./social-login.js";
 import type { FeedEvent, Post } from "./social-feed.js";
 import type { CircleEvent, OnlineVisibility } from "./social-friends.js";
+import type { CallRealtimeEvent, CallSignalEvent } from "./social-calls.js";
 import type { ExtrasRealtimeEvent } from "./social-extras.js";
 import type { AlertSignalEvent, AuthorLevel, GrowthSignalEvent, SignalRealtimeEvent } from "./social-signals.js";
 import type { VoiceRealtimeEvent } from "./social-voice.js";
@@ -110,8 +111,15 @@ export interface NotificationPrefs {
     friendTrades: boolean;
     seasonRank: boolean;
     chatBusy: boolean;
+    /**
+     * Calls (social-calls.ts): a call by someone this account follows, in the app. On by
+     * default; nothing is produced while Calls are off at the server.
+     */
+    calls: boolean;
+    /** The same as a phone notification. Off by default (docs/CALLS.md "Telling followers"). */
+    callsPush: boolean;
 }
-export declare const NOTIFICATION_PREF_KEYS: readonly ["copyAlerts", "friendTrades", "seasonRank", "chatBusy"];
+export declare const NOTIFICATION_PREF_KEYS: readonly ["copyAlerts", "friendTrades", "seasonRank", "chatBusy", "calls", "callsPush"];
 export declare const DEFAULT_NOTIFICATION_PREFS: Readonly<NotificationPrefs>;
 /** The settings rows, in order, with the same words on the web and the phone. */
 export declare const NOTIFICATION_PREF_ROWS: readonly {
@@ -253,12 +261,19 @@ export type ReportTarget = {
 } | {
     kind: "comment";
     id: string;
+}
+/** A call (social-calls.ts). 404 while Calls are switched off at the server. */
+ | {
+    kind: "call";
+    id: string;
 };
 export interface ReportInput {
     target: ReportTarget;
-    reason: "spam" | "scam" | "abuse" | "impersonation" | "other";
+    /** "misleading" ("Misleading call") is accepted for a call only. */
+    reason: "spam" | "scam" | "abuse" | "impersonation" | "other" | "misleading";
     note?: string;
 }
+/** "remove-call" is for a reported call only: it leaves every list and the board. */
 export interface Notification {
     id: string;
     /** "like" and "comment" (wave 3) point at a post: room "post:<id>", messageId the comment. */
@@ -312,4 +327,8 @@ export type RealtimeEvent = {
 /** Growth (social-signals.ts): growth signals on user#*, ignored by older clients. */
  | GrowthSignalEvent
 /** Price alerts (social-signals.ts): alert signals on user#*, ignored by older clients. */
- | AlertSignalEvent;
+ | AlertSignalEvent
+/** Calls (social-calls.ts): on token:* and on followers' user#*; ignored by older clients. */
+ | CallRealtimeEvent
+/** A call notification (social-calls.ts) on user#*, ignored by older clients. */
+ | CallSignalEvent;
